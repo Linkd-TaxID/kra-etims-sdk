@@ -204,7 +204,9 @@ or indefinite-retention guarantee. Different bytes under the same key raise
 itself (compact UTF-8 JSON), so the bytes for the same payload do not depend on
 the installed httpx version. Preserve the original invoice and
 reference instead of rebuilding them with a new date or identifier. If you omit
-`idempotency_key`, the SDK uses `"{tin}:{invcNo}"` and warns.
+`idempotency_key` with a direct branch key, the SDK uses `"{tin}:{invcNo}"` and warns.
+Delegated sales require an explicit key. See the [platform sessions guide](docs/authorised-operations.md)
+for scoped, refreshable branch clients.
 
 ```python
 try:

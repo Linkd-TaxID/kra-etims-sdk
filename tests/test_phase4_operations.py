@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 from pydantic import ValidationError
+from kra_etims.exceptions import KRAAuthorizationError
 from kra_etims.client import KRAeTIMSClient
 from kra_etims.async_client import AsyncKRAeTIMSClient
 from kra_etims.platform_sessions import PlatformSessions, AsyncPlatformSessions
@@ -87,6 +88,9 @@ def test_async_remittance_wire_parity():
 
 def session_handler(calls):
     def handler(request):
+        if request.url.path == "/v2/etims/device":
+            assert request.headers["Authorization"] == "Bearer capability-1-1"
+            return httpx.Response(200, json={"initialized": True})
         assert request.headers["Authorization"] == "Bearer platform-secret"
         calls.append(request)
         if request.url.path.endswith("/revoke"):
@@ -115,8 +119,7 @@ def test_sync_scope_cache_concurrency_refresh_and_revoke():
         assert "capability-" not in repr(result)
         assert "platform-secret" not in repr(sessions)
         with sessions.branch_client(1, **selection) as fiscal:
-            assert fiscal._api_key == result.accessToken.get_secret_value()
-            assert fiscal._api_key != "platform-secret"
+            assert fiscal.device_status()["initialized"] is True
         cached_key = (1, "SANDBOX", frozenset({"sale:create"}))
         sessions._cache[cached_key].expiresAt = datetime.now(timezone.utc)
         refreshed = sessions.session(1, **selection)
@@ -137,7 +140,7 @@ def test_wrong_environment_and_server_denial_fail_closed():
         assert not sessions._cache
         sessions._http.close()
         sessions._http = httpx.Client(base_url="https://taxid.test", transport=httpx.MockTransport(lambda _: httpx.Response(403)))
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(KRAAuthorizationError):
             sessions.session(1, environment="SANDBOX", scopes={"sale:create"})
         assert not sessions._cache
 
@@ -154,7 +157,7 @@ def test_async_sessions_concurrency_revocation_and_fiscal_secret_separation():
             await sessions.session(2, **selection)
             await sessions.session(3, environment="PRODUCTION", scopes={"sale:create"})
             async with await sessions.branch_client(1, **selection) as fiscal:
-                assert fiscal._api_key == results[0].accessToken.get_secret_value()
+                assert (await fiscal.device_status())["initialized"] is True
             await sessions.revoke(results[0].capabilityId)
             await sessions.session(1, **selection)
             assert len(calls) == 5

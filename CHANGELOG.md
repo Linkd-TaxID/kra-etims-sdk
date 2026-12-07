@@ -4,6 +4,11 @@ All notable changes to kra-etims-sdk are documented here.
 
 ## [Unreleased]
 
+### Changed
+- Platform branch clients refresh capabilities before expiry, share the manager's HTTP
+  connection pool, and observe local revocation. Session errors expose SDK exceptions
+  and `Retry-After` metadata. Delegated sales require an explicit idempotency key.
+
 ### Added
 - Verify legacy TaxID webhook signatures and manage branch test deliveries,
   delivery history, failed-delivery retry and one-time signing secrets from
