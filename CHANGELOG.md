@@ -4,9 +4,21 @@ All notable changes to kra-etims-sdk are documented here.
 
 ## [Unreleased]
 
+### Changed
+- Platform branch clients refresh capabilities before expiry, share the manager's HTTP
+  connection pool, and observe local revocation. Session errors expose SDK exceptions
+  and `Retry-After` metadata. Delegated sales require an explicit idempotency key.
+
 ### Added
+- Verify legacy TaxID webhook signatures and manage branch test deliveries,
+  delivery history, failed-delivery retry and one-time signing secrets from
+  sync and async clients.
 - Typed withholding results for policy approval, refund review and remittance
   batches. The existing dictionary methods remain available.
+
+### Deprecated
+- `get_sale_status` and `get_sale_status_typed` use the `purchase_id` keyword
+  in sync and async clients. The old `invc_no` keyword warns and keeps working.
 
 ## [0.8.3] - 2026-11-25
 
