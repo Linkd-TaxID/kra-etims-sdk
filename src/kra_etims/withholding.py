@@ -7,6 +7,8 @@ from urllib.parse import quote
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 if TYPE_CHECKING:
+    from .async_client import AsyncKRAeTIMSClient
+    from .client import KRAeTIMSClient
     from .remittance import (
         RemittanceBatch, RemittanceBatchManifest, RemittanceBatchResult,
         RemittanceCase, RemittanceExport, RemittanceTransition,
@@ -240,7 +242,7 @@ class WithholdingInterface:
         data = self._client._request("POST", f"/v2/withholding/receipts/{quote(original_id, safe='')}/remittance/{endpoint}", json=transition.model_dump(mode="json"))
         return RemittanceCase.model_validate(data)
 
-    def __init__(self, client):
+    def __init__(self, client: KRAeTIMSClient):
         self._client = client
 
     def create_policy(self, policy: WithholdingPolicy) -> WithholdingPolicy:
@@ -328,7 +330,7 @@ class AsyncWithholdingInterface:
         data = await self._client._request("POST", f"/v2/withholding/receipts/{quote(original_id, safe='')}/remittance/{endpoint}", json=transition.model_dump(mode="json"))
         return RemittanceCase.model_validate(data)
 
-    def __init__(self, client):
+    def __init__(self, client: AsyncKRAeTIMSClient):
         self._client = client
 
     async def create_policy(self, policy: WithholdingPolicy) -> WithholdingPolicy:
