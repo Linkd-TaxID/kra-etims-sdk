@@ -204,6 +204,13 @@ the installed httpx version. Preserve the original invoice and
 reference instead of rebuilding them with a new date or identifier. If you omit
 `idempotency_key`, the SDK uses `"{tin}:{invcNo}"` and warns.
 
+Store the `purchaseId` returned by TaxID and poll with
+`get_sale_status(purchase_id=...)` or `get_sale_status_typed(purchase_id=...)`.
+Positional calls still work. The older `invc_no=` keyword is deprecated.
+When you only have your own invoice reference, use
+`find_sale(client_reference=...)` on the original merchant's branch client.
+The SDK sends `SaleInvoice.invcNo` as that client reference.
+
 ```python
 try:
     receipt = client.submit_sale(invoice, idempotency_key="INV-0001")
@@ -213,13 +220,6 @@ except TIaaSAmbiguousStateError:
     # Inspect receipt["status"]; unresolved or missing results need investigation,
     # not a resend. A missing sale raises KRAeTIMSError (HTTP 404).
 ```
-
-Store the `purchaseId` returned by TaxID and poll with
-`get_sale_status(purchase_id=...)` or `get_sale_status_typed(purchase_id=...)`.
-Positional calls still work. The older `invc_no=` keyword is deprecated.
-When you only have your own invoice reference, use
-`find_sale(client_reference=...)` on the original merchant's branch client.
-The SDK sends `SaleInvoice.invcNo` as that client reference.
 
 ## Credit notes
 
