@@ -4,6 +4,11 @@ All notable changes to kra-etims-sdk are documented here.
 
 ## [Unreleased]
 
+### Changed
+- Platform branch clients refresh capabilities before expiry, share the manager's HTTP
+  connection pool, and observe local revocation. Session errors expose SDK exceptions
+  and `Retry-After` metadata. Delegated sales require an explicit idempotency key.
+
 ## [0.8.3] - 2026-11-25
 
 ### Fixed

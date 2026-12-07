@@ -9,6 +9,7 @@ import threading
 import hashlib
 import time
 import warnings
+from collections.abc import Callable
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -86,8 +87,10 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         *,
         timeout: float | httpx.Timeout | None = 30.0,
         http_client: Optional[httpx.Client] = None,
+        _branch_token: Callable[[], str] | None = None,
     ) -> None:
-        super().__init__(client_id, client_secret, api_key, base_url)
+        super().__init__(client_id, client_secret, api_key, base_url, managed_branch=_branch_token is not None)
+        self._branch_token = _branch_token
         # httpx.Client is thread-safe — one instance handles all concurrent threads.
         self._timeout = httpx.Timeout(timeout)
         self._owns_http = http_client is None
@@ -208,9 +211,13 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
             _attrs["idempotency_key.sha256"] = hashlib.sha256(idempotency_key.encode()).hexdigest()[:16]
 
         with _span("kra_etims.request", _attrs):
-            self._authenticate()
-            url     = self._build_url(path)
-            headers = self._build_auth_headers(idempotency_key)
+            branch_token = None
+            if self._branch_token is None:
+                self._authenticate()
+            else:
+                branch_token = self._branch_token()
+            url = self._build_url(path)
+            headers = self._build_auth_headers(idempotency_key, branch_token=branch_token)
             inject_trace_context(headers)
 
             content = self._encode_request_body(json, headers)
@@ -349,6 +356,8 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         Confirmed pre-signing prerequisite blocks can resume with this exact key
         and body after reconciliation. Uncertain signing requires status lookup.
         """
+        if self._delegated and (idempotency_key is None or not idempotency_key.strip()):
+            raise ValueError("Platform sales require an explicit idempotency_key")
         if idempotency_key is None:
             idempotency_key = f"{invoice.tin}:{invoice.invcNo}"
             warnings.warn(
@@ -608,6 +617,8 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         A duplicate response is an unresolved error until receipt evidence is
         obtained; it is not counted as completed success.
         """
+        if self._delegated:
+            raise ValueError("For platform sales, call submit_sale with each original idempotency_key")
         with _span("kra_etims.flush_offline_queue", {"queue.size": len(invoices)}):
             results = []
             for invoice in invoices:
