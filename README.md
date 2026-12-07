@@ -167,8 +167,8 @@ Check `receipt["status"]`. HTTP success does not mean the sale is signed.
 Polling is the supported way to follow a sale. Webhooks are optional: whether
 they are sent depends on the deployment's configuration, delivery is
 at-least-once, and branch callbacks use a per-branch signing secret. Poll even
-when your integration subscribes to `receipt.signed`. A reasonable polling schedule starts at 2 seconds,
-doubles up to 60 seconds, adds jitter, and honours `Retry-After` on HTTP 429
+when your integration subscribes to `receipt.signed`. A reasonable polling
+schedule starts at 2 seconds, doubles up to 60 seconds, adds jitter, and honours `Retry-After` on HTTP 429
 (`RateLimitError.retry_after_seconds`):
 
 ```python
@@ -216,23 +216,36 @@ except TIaaSAmbiguousStateError:
 
 ### Verifying receipt callbacks
 
-TaxID deployments with timestamped signatures enabled send `X-TaxID-Signature`
-(v1), `X-TaxID-Timestamp` and `X-TaxID-Event-Id`. Verify the exact bytes in your
-HTTP receiver using the Base64-decoded signing secret, a 300-second clock
-tolerance, and a durable event-ID deduplication record. Keep that record for
-the period in which you accept manual retries. Branch callbacks retain
-`X-TIaaS-Signature` during the migration. Require v1 once your deployment
-enables it.
+TaxID deployments with timestamped signatures enabled send
+`X-TaxID-Signature: v1=<lowercase hex>`, `X-TaxID-Timestamp` (Unix seconds)
+and `X-TaxID-Event-Id` (UUID). Decode the 32-byte signing key from the Base64
+secret. Compute HMAC-SHA256 over the ASCII timestamp, a dot, the ASCII event
+ID, a dot, and the exact raw body bytes. Compare the prefixed signature in
+constant time and require the timestamp to be within 300 seconds of the
+receiver clock in either direction.
 
-For platform callbacks, have a TaxID operator configure your HTTPS
-destination, then call `POST /v2/platform/webhooks/signing-secret` using the
-platform credential. Store the secret returned once. Verify v1 with that
-platform secret and route authenticated events by `tin` and `bhfId`.
-Delivery follows active branch grants.
+After verification, record the authenticated event ID atomically with the
+processing result. Return 2xx for an event you already handled. Retain the
+record for the full period in which you accept manual retries. The event ID
+stays the same on retries and each POST gets a new signing timestamp.
 
-See the [webhook protocol and onboarding instructions](https://github.com/Linkd-TaxID/taxID/blob/main/docs/WEBHOOKS.md)
-and the [JSON signing vectors](https://github.com/Linkd-TaxID/taxID/blob/main/docs/fixtures/webhook-signatures.json)
-for receiver tests.
+Branch callbacks retain `X-TIaaS-Signature` during the migration. Its value
+is `sha256=` followed by the lowercase hex HMAC of the exact body. Require
+v1 once your deployment enables it, and reject any invalid v1 signature even
+if the legacy signature matches.
+
+For platform callbacks, have a TaxID operator configure your public HTTPS
+destination. With the platform credential, call
+`POST /v2/platform/webhooks/signing-secret` without an idempotency key. The
+response returns the Base64 `secret` once. GET on the same route returns
+subscription metadata. A repeat POST rotates the secret immediately. Verify
+v1 using that platform secret and route authenticated events by `tin` and
+`bhfId`. Delivery covers active branch grants from the subscription start.
+Confirm configuration with a new sandbox receipt event before using it live.
+
+Use the [JSON signing vectors](tests/fixtures/webhook-signatures.json) in
+receiver tests. Each vector includes the Base64 secret, Base64-encoded
+raw body and expected headers. Set the test clock from the vector timestamp.
 
 ## Credit notes
 
