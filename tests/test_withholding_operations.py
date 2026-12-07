@@ -104,3 +104,89 @@ async def test_async_policy_inspection_before_approval(httpx_mock):
     httpx_mock.add_response(method='GET',url='https://api.test/v2/withholding/policies/p/versions/1',json=policy().model_dump(mode='json'))
     async with ready(AsyncKRAeTIMSClient(base_url='https://api.test')) as c:
         assert await c.withholding.get_policy('p',1)==policy()
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_typed_withholding_approval_review_and_batch_results(httpx_mock, async_mode):
+    import inspect
+    import json
+    from pathlib import Path
+
+    from kra_etims.remittance import RemittanceTransition
+
+    case = json.loads((Path(__file__).parent / "fixtures" / "phase4-remittance-case.json").read_text())
+    policy_body = policy().model_dump(mode="json")
+    approval = WithholdingPolicyApproval(operationId="approve", assessmentEvidence="a", approvalEvidence="b")
+    review = WithholdingRefundReview(
+        action="APPROVE", outcome="RETAIN_DEDUCTION", assessmentEvidence="a", evidence="b",
+    )
+    receipt = {
+        "eventId": "receipt", "originalEventId": None, "kind": "RECEIPT",
+        "creatorId": case["creatorId"], "occurredAt": "2026-10-02T00:00:00Z",
+        "policy": policy_body, "status": "ASSESSED", "grossReceipts": 100.15,
+        "platformFee": 0, "receiptVat": 0, "platformFeeVat": 0, "calculationBasis": 100.15,
+        "rate": 0.05, "calculatedWithholding": 5.01, "withheld": 0,
+        "pendingRemittance": 0, "remitted": 0, "netPayable": 100.15, "evidence": "synthetic",
+    }
+    refund = {**receipt, "eventId": "refund", "kind": "REFUND", "originalEventId": "receipt"}
+    reconciliation = {
+        "original": receipt, "entries": [refund], "grossReceipts": 0, "platformFee": 0,
+        "receiptVat": 0, "platformFeeVat": 0, "calculatedWithholding": 5.01, "withheld": 0,
+        "pendingRemittance": 0, "remitted": 0, "netPayable": 0,
+        "withholdingReviewRequired": False, "remittanceStatus": "NOT_PREPARED",
+        "certificateStatus": "NOT_VERIFIED",
+    }
+    deadline = case["export"]["dueDate"]
+    batch = {
+        "operationId": "batch", "cases": [case], "byDeadline": {deadline: [case]}, "total": 5.01,
+        "policySnapshots": {case["receiptId"]: policy_body}, "earliestDeadline": deadline,
+        "state": "OPERATOR_WORK_MANIFEST", "automaticKraRemittance": False,
+        "evidenceVerification": "SUPPLIED_UNVERIFIED", "evidence": "synthetic", "preparedBy": "operator",
+    }
+    base_url = "https://api.test/taxid"
+    prefix = base_url + "/v2/withholding/"
+    httpx_mock.add_response(method="POST", url=prefix + "policies/p/versions/1/approval", json={
+        "policy": policy_body, "approval": approval.model_dump(mode="json"),
+        "evidenceVerification": "SUPPLIED_UNVERIFIED", "productionEnabled": False,
+    })
+    httpx_mock.add_response(method="POST", url=prefix + "refunds/refund/approval", json={
+        "refund": refund, "review": review.model_dump(mode="json"), "taxReleased": 0,
+        "evidenceVerification": "SUPPLIED_UNVERIFIED", "reconciliation": reconciliation,
+    })
+    httpx_mock.add_response(method="POST", url=prefix + "remittance-batches", json=batch)
+    httpx_mock.add_response(method="GET", url=prefix + "remittance-batches/batch", json=batch)
+    httpx_mock.add_response(method="POST", url=prefix + "remittance-batches/batch/actions", json={
+        "batch": batch, "currentCases": [case], "evidenceVerification": "SUPPLIED_UNVERIFIED",
+        "verifiedRemittance": 0,
+    })
+    client_type = AsyncKRAeTIMSClient if async_mode else KRAeTIMSClient
+    client = client_type(api_key="branch-credential", base_url=base_url)
+
+    async def wait(result):
+        return await result if inspect.isawaitable(result) else result
+
+    try:
+        ledger = client.withholding
+        approved = await wait(ledger.approve_policy_typed("p", 1, approval))
+        assert approved.policy.contract.rate == Decimal("0.05")
+        assert approved.productionEnabled is False
+        reviewed = await wait(ledger.review_refund_typed("refund", review))
+        assert reviewed.taxReleased == Decimal("0")
+        assert reviewed.reconciliation.original.grossReceipts == Decimal("100.15")
+        prepared = await wait(ledger.prepare_batch_typed(
+            RemittanceBatch(operationId="batch", receiptIds=[case["receiptId"]], evidence="synthetic"),
+        ))
+        looked_up = await wait(ledger.get_batch_typed("batch"))
+        assert prepared == looked_up
+        assert prepared.total == Decimal("5.01")
+        assert prepared.byDeadline[date.fromisoformat(deadline)][0].receiptId == case["receiptId"]
+        reconciled = await wait(ledger.batch_action_typed("batch", RemittanceTransition(
+            operationId="reconcile", action="RECONCILE", amount="5.01", evidence="synthetic",
+        )))
+        assert reconciled.batch == prepared
+        assert reconciled.verifiedRemittance == Decimal("0")
+    finally:
+        if async_mode:
+            await client.aclose()
+        else:
+            client.close()

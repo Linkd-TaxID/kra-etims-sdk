@@ -13,6 +13,8 @@ All notable changes to kra-etims-sdk are documented here.
 - Verify legacy TaxID webhook signatures and manage branch test deliveries,
   delivery history, failed-delivery retry and one-time signing secrets from
   sync and async clients.
+- Typed withholding results for policy approval, refund review and remittance
+  batches. The existing dictionary methods remain available.
 
 ### Deprecated
 - `get_sale_status` and `get_sale_status_typed` use the `purchase_id` keyword

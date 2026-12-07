@@ -563,7 +563,7 @@ class _BaseKRAeTIMSClient(ABC):
         if resp.status_code in {204,205}:
             return {}
         try:
-            if resp.request.url.path.startswith("/v2/withholding/"):
+            if "/v2/withholding/" in resp.request.url.path:
                 from decimal import Decimal
                 response_data = resp.json(parse_float=Decimal)
             else:

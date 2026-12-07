@@ -7,7 +7,12 @@ from urllib.parse import quote
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 if TYPE_CHECKING:
-    from .remittance import RemittanceCase, RemittanceExport, RemittanceTransition
+    from .async_client import AsyncKRAeTIMSClient
+    from .client import KRAeTIMSClient
+    from .remittance import (
+        RemittanceBatch, RemittanceBatchManifest, RemittanceBatchResult,
+        RemittanceCase, RemittanceExport, RemittanceTransition,
+    )
 
 
 def _decimal_input(value):
@@ -162,6 +167,21 @@ class WithholdingReconciliation(LedgerModel):
     payoutStatus: Literal["PROJECTED_NOT_PAID"] = "PROJECTED_NOT_PAID"
 
 
+class WithholdingPolicyApprovalResult(LedgerModel):
+    policy: WithholdingPolicy
+    approval: WithholdingPolicyApproval
+    evidenceVerification: Literal["SUPPLIED_UNVERIFIED"]
+    productionEnabled: Literal[False]
+
+
+class WithholdingRefundReviewResult(LedgerModel):
+    refund: WithholdingSnapshot
+    review: WithholdingRefundReview
+    evidenceVerification: Literal["SUPPLIED_UNVERIFIED"]
+    taxReleased: Money = Field(ge=0, le=0)
+    reconciliation: WithholdingReconciliation
+
+
 class WithholdingInterface:
     def get_policy(self, policy_id: str, version: int) -> WithholdingPolicy:
         data = self._client._request("GET", f"/v2/withholding/policies/{quote(policy_id, safe='')}/versions/{version}")
@@ -174,7 +194,7 @@ class WithholdingInterface:
     def approve_policy(self, policy_id: str, version: int, approval: WithholdingPolicyApproval) -> dict:
         return self._client._request("POST", f"/v2/withholding/policies/{quote(policy_id, safe='')}/versions/{version}/approval", json=approval.model_dump(mode="json"))
 
-    def prepare_batch(self, batch) -> dict:
+    def prepare_batch(self, batch: RemittanceBatch) -> dict:
         return self._client._request("POST", "/v2/withholding/remittance-batches", json=batch.model_dump(mode="json"))
 
     def batch_action(self, batch_id: str, transition: RemittanceTransition) -> dict:
@@ -184,6 +204,27 @@ class WithholdingInterface:
 
     def get_batch(self, operation_id: str) -> dict:
         return self._client._request("GET", f"/v2/withholding/remittance-batches/{quote(operation_id, safe='')}")
+
+    def review_refund_typed(self, refund_id: str, review: WithholdingRefundReview) -> WithholdingRefundReviewResult:
+        return WithholdingRefundReviewResult.model_validate(self.review_refund(refund_id, review))
+
+    def approve_policy_typed(self, policy_id: str, version: int, approval: WithholdingPolicyApproval) -> WithholdingPolicyApprovalResult:
+        return WithholdingPolicyApprovalResult.model_validate(self.approve_policy(policy_id, version, approval))
+
+    def prepare_batch_typed(self, batch: RemittanceBatch) -> RemittanceBatchManifest:
+        from .remittance import RemittanceBatchManifest
+
+        return RemittanceBatchManifest.model_validate(self.prepare_batch(batch))
+
+    def batch_action_typed(self, batch_id: str, transition: RemittanceTransition) -> RemittanceBatchResult:
+        from .remittance import RemittanceBatchResult
+
+        return RemittanceBatchResult.model_validate(self.batch_action(batch_id, transition))
+
+    def get_batch_typed(self, operation_id: str) -> RemittanceBatchManifest:
+        from .remittance import RemittanceBatchManifest
+
+        return RemittanceBatchManifest.model_validate(self.get_batch(operation_id))
 
     def prepare_remittance(self, original_id: str, export: RemittanceExport) -> RemittanceCase:
         from .remittance import RemittanceCase
@@ -201,7 +242,7 @@ class WithholdingInterface:
         data = self._client._request("POST", f"/v2/withholding/receipts/{quote(original_id, safe='')}/remittance/{endpoint}", json=transition.model_dump(mode="json"))
         return RemittanceCase.model_validate(data)
 
-    def __init__(self, client):
+    def __init__(self, client: KRAeTIMSClient):
         self._client = client
 
     def create_policy(self, policy: WithholdingPolicy) -> WithholdingPolicy:
@@ -241,7 +282,7 @@ class AsyncWithholdingInterface:
     async def approve_policy(self, policy_id: str, version: int, approval: WithholdingPolicyApproval) -> dict:
         return await self._client._request("POST", f"/v2/withholding/policies/{quote(policy_id, safe='')}/versions/{version}/approval", json=approval.model_dump(mode="json"))
 
-    async def prepare_batch(self, batch) -> dict:
+    async def prepare_batch(self, batch: RemittanceBatch) -> dict:
         return await self._client._request("POST", "/v2/withholding/remittance-batches", json=batch.model_dump(mode="json"))
 
     async def batch_action(self, batch_id: str, transition: RemittanceTransition) -> dict:
@@ -251,6 +292,27 @@ class AsyncWithholdingInterface:
 
     async def get_batch(self, operation_id: str) -> dict:
         return await self._client._request("GET", f"/v2/withholding/remittance-batches/{quote(operation_id, safe='')}")
+
+    async def review_refund_typed(self, refund_id: str, review: WithholdingRefundReview) -> WithholdingRefundReviewResult:
+        return WithholdingRefundReviewResult.model_validate(await self.review_refund(refund_id, review))
+
+    async def approve_policy_typed(self, policy_id: str, version: int, approval: WithholdingPolicyApproval) -> WithholdingPolicyApprovalResult:
+        return WithholdingPolicyApprovalResult.model_validate(await self.approve_policy(policy_id, version, approval))
+
+    async def prepare_batch_typed(self, batch: RemittanceBatch) -> RemittanceBatchManifest:
+        from .remittance import RemittanceBatchManifest
+
+        return RemittanceBatchManifest.model_validate(await self.prepare_batch(batch))
+
+    async def batch_action_typed(self, batch_id: str, transition: RemittanceTransition) -> RemittanceBatchResult:
+        from .remittance import RemittanceBatchResult
+
+        return RemittanceBatchResult.model_validate(await self.batch_action(batch_id, transition))
+
+    async def get_batch_typed(self, operation_id: str) -> RemittanceBatchManifest:
+        from .remittance import RemittanceBatchManifest
+
+        return RemittanceBatchManifest.model_validate(await self.get_batch(operation_id))
 
     async def prepare_remittance(self, original_id: str, export: RemittanceExport) -> RemittanceCase:
         from .remittance import RemittanceCase
@@ -268,7 +330,7 @@ class AsyncWithholdingInterface:
         data = await self._client._request("POST", f"/v2/withholding/receipts/{quote(original_id, safe='')}/remittance/{endpoint}", json=transition.model_dump(mode="json"))
         return RemittanceCase.model_validate(data)
 
-    def __init__(self, client):
+    def __init__(self, client: AsyncKRAeTIMSClient):
         self._client = client
 
     async def create_policy(self, policy: WithholdingPolicy) -> WithholdingPolicy:
