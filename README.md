@@ -27,6 +27,8 @@ Python 3.10 or later. The import name is `kra_etims`. KRA `resultCd` reference:
 | `GavaConnectClient`: PIN lookup, TCC check | KRA developer credentials ([developer.go.ke](https://developer.go.ke)) |
 | `KRAeTIMSClient`: signing, credit notes, reports, stock | A TaxID API key |
 
+[Partner webhook onboarding](docs/partner-webhooks.md) covers branch delivery operations and legacy signature verification.
+
 ## Quickstart
 
 Request developer access on the TaxID landing page, open your private
