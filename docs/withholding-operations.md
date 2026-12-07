@@ -83,6 +83,15 @@ Production acceptance requires precise applicability decisions, legal-source eff
 
 Import `WithholdingContract`, `WithholdingPolicy`, `WithholdingPolicyApproval`, `WithholdingReceipt`, `WithholdingDeduction`, `WithholdingRefund`, and `WithholdingRefundReview` from `kra_etims.withholding`. Import `RemittanceCalendar`, `RemittanceExport`, `RemittanceTransition`, and `RemittanceBatch` from `kra_etims.remittance`. Both sync and async `client.withholding` expose `create_policy`, `get_policy`, `approve_policy`, `record_receipt`, `record_deduction`, `record_refund`, `review_refund`, `reconcile`, `prepare_remittance`, `get_remittance`, `remittance_action`, `prepare_batch`, `get_batch`, and `batch_action`. Pass decimal strings or `Decimal`; float/bool amounts and rates are rejected.
 
+The SDK also provides validated results for policy approval, refund review and
+remittance batches. Call `approve_policy_typed` or `review_refund_typed` for
+`WithholdingPolicyApprovalResult` or `WithholdingRefundReviewResult`. Call
+`prepare_batch_typed` or `get_batch_typed` for `RemittanceBatchManifest`, and
+`batch_action_typed` for `RemittanceBatchResult`. Typed amounts are `Decimal`,
+dates use Python date and datetime types, and supplied evidence remains
+unverified. The methods without the `_typed` suffix retain their dictionary
+results, including when a server sends extra fields.
+
 `examples/withholding_operations.py` is executable only with the private manifest created by the middleware's isolated runner. It provisions synthetic branches/operators, approves a versioned policy, tests concurrent deductions, exports two cases with a computed deadline, allocates shared batch payment evidence, records unverified certificates and reviews a refund without releasing tax. A second run inspects the same original records after JVM restart. No taxpayer credentials, deployment or real payments are required.
 
 ```bash

@@ -385,6 +385,7 @@ provisioning, durable initialization and retained original operations.
 [Retail operations](docs/retail-operations.md) and [stock recovery](docs/stock-recovery.md)
 cover original itemised corrections, explicit stock movements and local closure.
 [Withholding operations](docs/withholding-operations.md) adds versioned assessed
+The guide includes typed results for approvals, refund review and remittance batches.
 sandbox policies, separate approval, recorded deductions and supplied-evidence batching.
 Production withholding and automatic remittance remain gated; certificates remain
 supplied and unverified.

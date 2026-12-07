@@ -4,6 +4,10 @@ All notable changes to kra-etims-sdk are documented here.
 
 ## [Unreleased]
 
+### Added
+- Typed withholding results for policy approval, refund review and remittance
+  batches. The existing dictionary methods remain available.
+
 ## [0.8.3] - 2026-11-25
 
 ### Fixed
