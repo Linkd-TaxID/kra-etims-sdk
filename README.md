@@ -166,8 +166,8 @@ Check `receipt["status"]`. HTTP success does not mean the sale is signed.
 
 Polling is the supported way to follow a sale. Webhooks are optional: whether
 they are sent depends on the deployment's configuration, delivery is
-at-least-once, and each delivery is signed with a per-branch secret. Do not rely
-on receiving `receipt.signed`. A reasonable polling schedule starts at 2 seconds,
+at-least-once, and branch callbacks use a per-branch signing secret. Poll even
+when your integration subscribes to `receipt.signed`. A reasonable polling schedule starts at 2 seconds,
 doubles up to 60 seconds, adds jitter, and honours `Retry-After` on HTTP 429
 (`RateLimitError.retry_after_seconds`):
 
@@ -213,6 +213,26 @@ except TIaaSAmbiguousStateError:
     # Inspect receipt["status"]; unresolved or missing results need investigation,
     # not a resend. A missing sale raises KRAeTIMSError (HTTP 404).
 ```
+
+### Verifying receipt callbacks
+
+TaxID deployments with timestamped signatures enabled send `X-TaxID-Signature`
+(v1), `X-TaxID-Timestamp` and `X-TaxID-Event-Id`. Verify the exact bytes in your
+HTTP receiver using the Base64-decoded signing secret, a 300-second clock
+tolerance, and a durable event-ID deduplication record. Keep that record for
+the period in which you accept manual retries. Branch callbacks retain
+`X-TIaaS-Signature` during the migration. Require v1 once your deployment
+enables it.
+
+For platform callbacks, have a TaxID operator configure your HTTPS
+destination, then call `POST /v2/platform/webhooks/signing-secret` using the
+platform credential. Store the secret returned once. Verify v1 with that
+platform secret and route authenticated events by `tin` and `bhfId`.
+Delivery follows active branch grants.
+
+See the [webhook protocol and onboarding instructions](https://github.com/Linkd-TaxID/taxID/blob/main/docs/WEBHOOKS.md)
+and the [JSON signing vectors](https://github.com/Linkd-TaxID/taxID/blob/main/docs/fixtures/webhook-signatures.json)
+for receiver tests.
 
 ## Credit notes
 
