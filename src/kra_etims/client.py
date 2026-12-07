@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from .webhooks import WebhookInterface
 from ._base_client import _BaseKRAeTIMSClient
 from ._telemetry import inject_trace_context, span as _span
 from .exceptions import (
@@ -71,6 +72,11 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         """Accountable operator recovery; never automatically replays registration."""
         from .prerequisites import PrerequisiteInterface
         return PrerequisiteInterface(self)
+
+    @property
+    def webhooks(self) -> WebhookInterface:
+        """Manage delivery and signing for the authenticated branch."""
+        return WebhookInterface(self)
 
     @property
     def withholding(self):
