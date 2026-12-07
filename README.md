@@ -214,6 +214,13 @@ except TIaaSAmbiguousStateError:
     # not a resend. A missing sale raises KRAeTIMSError (HTTP 404).
 ```
 
+Store the `purchaseId` returned by TaxID and poll with
+`get_sale_status(purchase_id=...)` or `get_sale_status_typed(purchase_id=...)`.
+Positional calls still work. The older `invc_no=` keyword is deprecated.
+When you only have your own invoice reference, use
+`find_sale(client_reference=...)` on the original merchant's branch client.
+The SDK sends `SaleInvoice.invcNo` as that client reference.
+
 ## Credit notes
 
 ```python
