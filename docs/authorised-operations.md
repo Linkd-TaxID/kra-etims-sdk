@@ -18,24 +18,30 @@ with PlatformSessions(platform_secret, base_url=taxid_url) as sessions:
         platform.submit_sale(fee_invoice, idempotency_key=fee_source_key)
 ```
 
-`AsyncPlatformSessions` has the same API with awaited methods and async context managers.
-Session cache keys include grant, environment, exact scopes and the manager's URL.
-Near expiry, calling session/branch_client acquires a fresh capability. A returned fiscal
-client keeps its fixed capability: reacquire for later operations. There is no automatic
-replay on revoked/expired permission or an ambiguous fiscal outcome. Cache state cannot
-prove ongoing grant validity; server authentication checks every request.
+`AsyncPlatformSessions` has the same API with awaited methods. Use one manager per partner
+credential and TaxID URL, and one event loop per async manager. Branch clients share the
+manager's HTTP connection pool. Finish outstanding requests before closing the manager.
+Closing a branch client leaves the shared pool open. Closing the manager closes the pool
+and invalidates its clients locally. Remote capabilities expire or can be revoked by ID.
 
-The managers request a 900-second TTL; the server caps the actual lifetime. Cached
-capabilities are reused only while more than 30 seconds remain. The response must
-match the requested grant, environment and exact scopes and include a timezone-aware
-expiry more than 30 seconds away. TTL and refresh margin are not configurable.
+The manager caches the exact grant, environment and scopes. It requests a 900-second TTL
+and checks the returned identity and timezone-aware expiry. Branch clients obtain a new
+capability before sending a request when 30 seconds or less remain. Concurrent callers
+for one grant share its lock. Other grants can mint independently. Session requests
+raise the SDK's auth, authorization, rate-limit or availability errors, with
+`retry_after_seconds` when TaxID supplies a delay. Each fiscal request is sent once.
 
-Session `accessToken` is a SecretStr hidden from repr. It is never persisted by this
-module. A platform credential goes only to `/v2/platform/branch-sessions` and revocation,
-never into a fiscal client. Revoke a capability by its server ID; cache eviction precedes
-the request, and a failed request requires retrying that same ID. Closing a manager does
-not revoke remote sessions. Creator offboarding requires the existing operator grant
-revocation route, which invalidates all capabilities on that grant without changing others.
+`session()` returns a snapshot whose token is masked in its representation. Use
+`branch_client()` for automatic refresh. The platform credential is scoped to the session
+endpoints. Supply a stable, explicit `idempotency_key` for every delegated sale. For
+pending work, track the original key with each invoice and submit or inspect it
+individually. `flush_offline_queue()` derives its keys and is only for direct branch keys.
+
+`revoke(capability_id)` invalidates clients for the known grant in that manager before
+sending the request. If the request fails, repeat it with the same ID to confirm remote
+revocation. A request already authorized may finish. An operator revokes an entire grant
+server-side, affecting all processes. Call `invalidate_grant(grant_id)` on notified
+managers to immediately drop cached capabilities and disable local access for the grant.
 
 ## Assisted remittance
 
