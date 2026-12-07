@@ -91,3 +91,10 @@ markers = [
     "slow: marks tests that build/install packages (deselect with -m 'not slow')",
     "integration: marks CLI+HTTP integration tests (always run in CI)",
 ]
+
+[tool.mypy]
+python_version = "3.10"
+
+[tool.ruff.lint]
+# Start with syntax errors, undefined names and incorrect control flow.
+select = ["E9", "F63", "F7", "F82"]

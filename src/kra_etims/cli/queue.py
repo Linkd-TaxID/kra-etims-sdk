@@ -196,11 +196,12 @@ class Queue:
         except Exception as exc:
             if getattr(exc, "http_status", None) == 404 and getattr(exc, "taxid_not_found", False):
                 # Polling cannot settle a sale the server does not know for this branch.
-                note = f"Status lookup found no sale {purchase_id} for this branch; inspect it: {exc}"
-                self._update(row_id, "outcome_unknown", note)
-                return {"id": row_id, "status": "outcome_unknown", "purchase_id": purchase_id, "error": note}
+                missing_note = f"Status lookup found no sale {purchase_id} for this branch; inspect it: {exc}"
+                self._update(row_id, "outcome_unknown", missing_note)
+                return {"id": row_id, "status": "outcome_unknown", "purchase_id": purchase_id, "error": missing_note}
             self._update(row_id, "accepted", f"Status poll failed: {exc}")
             return {"id": row_id, "status": "accepted", "purchase_id": purchase_id, "error": str(exc)}
+        note: str | None
         if isinstance(outcome, dict) and outcome.get("status") == "PENDING_SYNC":
             status, note = "accepted", "Sale status PENDING_SYNC; later flushes poll get_sale_status"
         else:

@@ -34,6 +34,23 @@ jobs:
       - name: Run tests
         run: pytest tests/ -v --tb=short
 
+  quality:
+    name: SDK lint and type checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Set up Python 3.10
+        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Install SDK and checkers
+        run: pip install -e ".[cli,otel]" mypy==2.4.1 ruff==0.17.6
+      - name: Ruff
+        run: ruff check src tests
+      - name: Mypy
+        run: mypy src/kra_etims
+
   security:
     name: Security scan
     runs-on: ubuntu-latest

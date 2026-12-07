@@ -215,11 +215,12 @@ def test_wheel_installs_and_cli_runs(tmp_path: Path) -> None:
     installed_env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
 
     # Install wheel + cli extras
-    subprocess.run(
+    installed = subprocess.run(
         [str(venv_python), "-m", "pip", "install", "--quiet",
          f"{wheel}[cli]"],
-        capture_output=True, check=True, env=installed_env,
+        capture_output=True, text=True, timeout=180, env=installed_env,
     )
+    assert installed.returncode == 0, installed.stderr + installed.stdout
 
     # Run etims tax bands --json from the installed command
     etims_bin = venv_dir / "bin" / "etims"

@@ -1,6 +1,6 @@
 import re
 from enum import Enum
-from typing import Literal, List, Optional
+from typing import Literal, List, Optional, Any, cast
 from decimal import Decimal, ROUND_HALF_UP
 from pydantic import BaseModel, Field, field_validator, model_validator, ConfigDict
 from .outcomes import ResponseMetadata
@@ -176,7 +176,7 @@ class ItemDetail(BaseSchema):
         if self.dcRt > 100:
             raise ValueError(f"dcRt ({self.dcRt}) must not exceed 100.")
         for name, value in (("dcRt", self.dcRt), ("dcAmt", self.dcAmt)):
-            if value.normalize().as_tuple().exponent < -2:
+            if cast(int, value.normalize().as_tuple().exponent) < -2:
                 raise ValueError(f"{name} ({value}) must have at most 2 decimal places.")
         if self.dcAmt and self.dcRt:
             from_rate = (gross * self.dcRt / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
@@ -410,7 +410,7 @@ def to_middleware_sale_payload(invoice: "SaleInvoice") -> dict:
     bands = {str(getattr(i.taxTyCd, "value", i.taxTyCd)) for i in invoice.itemList}
     description = ", ".join(i.itemNm for i in invoice.itemList[:3])[:200] or "General supply"
 
-    payload = {
+    payload: dict[str, Any] = {
         "supplierPin":     invoice.tin,
         "clientReference": invoice.invcNo,
         "amount":          str(invoice.totAmt),

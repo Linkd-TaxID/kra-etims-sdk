@@ -1,6 +1,6 @@
 """Validated sale outcomes; historical metadata stays explicitly unavailable."""
 from dataclasses import dataclass
-from typing import Literal, Optional
+from typing import Literal, Optional, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -42,6 +42,9 @@ def _require_signed_evidence(result):
     return result
 
 
+_SaleResult = TypeVar("_SaleResult", bound="SaleResult")
+
+
 class SaleResult(BaseModel):
     model_config = ConfigDict(extra="allow", strict=True)
 
@@ -61,7 +64,7 @@ class SaleResult(BaseModel):
         return _require_signed_evidence(self)
 
     @classmethod
-    def from_result(cls, data: dict) -> "SaleResult":
+    def from_result(cls: type[_SaleResult], data: dict) -> _SaleResult:
         result = cls.model_validate(data)
         result.response_metadata = getattr(data, "response_metadata", None)
         return result

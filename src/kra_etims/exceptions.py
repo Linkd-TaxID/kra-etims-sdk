@@ -8,7 +8,10 @@ Retain original identities and investigate outcomes before considering replay.
 Legacy two-digit/GavaConnect mappings are separate from these contracts.
 """
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .outcomes import ResponseMetadata
 
 
 # ---------------------------------------------------------------------------
@@ -28,6 +31,14 @@ class KRAeTIMSError(Exception):
     code: Optional[str] = None
     #: True only for a 404 whose body is TaxID's own ``NOT_FOUND`` error, not an edge's.
     taxid_not_found: bool = False
+    result_cd: Optional[str]
+    response_metadata: "ResponseMetadata"
+    request_id: Optional[str]
+    environment: Optional[str]
+    retry_after: Optional[str]
+    http_status: Optional[int]
+    idempotency_key: Optional[str]
+    requires_reconciliation: bool
 
     @property
     def retry_after_seconds(self) -> Optional[float]:
@@ -132,6 +143,7 @@ class RateLimitError(KRAeTIMSError):
 
 class TIaaSUnavailableError(KRAeTIMSError):
     """The middleware service is unavailable."""
+    vscu_code: str
     def __init__(self, message: str = (
         "TIaaS Service Unavailable: The middleware service is unavailable."
     )):

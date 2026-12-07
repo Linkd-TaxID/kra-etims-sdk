@@ -9,7 +9,7 @@ import threading
 import hashlib
 import time
 import warnings
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TYPE_CHECKING, cast
 
 import httpx
 
@@ -38,6 +38,9 @@ from .models import (
     to_middleware_item_payload,
     to_middleware_sale_payload,
 )
+
+if TYPE_CHECKING:
+    from .outcomes import SaleResult, SaleStatusResult
 
 
 class KRAeTIMSClient(_BaseKRAeTIMSClient):
@@ -258,7 +261,7 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
 
     def list_tenants(self) -> List[Dict[str, Any]]:
         """Operator-only safe onboarding summaries; never returns communication keys."""
-        return self._request("GET", "/v2/admin/tenants")
+        return cast(List[Dict[str, Any]], self._request("GET", "/v2/admin/tenants"))
 
     # ------------------------------------------------------------------
     # Category 1 — Device Initialisation

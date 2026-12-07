@@ -52,7 +52,7 @@ class PlatformSessions:
             raise ValueError("Explicit platform credential and TaxID URL required")
         self._http = httpx.Client(base_url=base_url.rstrip("/"), headers={"Authorization": f"Bearer {platform_secret}"}, timeout=30)
         self._base_url = base_url
-        self._cache = {}
+        self._cache: dict[tuple[int, Environment, frozenset[str]], BranchSession] = {}
         self._lock = threading.Lock()
 
     def __enter__(self):
@@ -99,7 +99,7 @@ class AsyncPlatformSessions:
             raise ValueError("Explicit platform credential and TaxID URL required")
         self._http = httpx.AsyncClient(base_url=base_url.rstrip("/"), headers={"Authorization": f"Bearer {platform_secret}"}, timeout=30)
         self._base_url = base_url
-        self._cache = {}
+        self._cache: dict[tuple[int, Environment, frozenset[str]], BranchSession] = {}
         self._lock = asyncio.Lock()
 
     async def __aenter__(self):
