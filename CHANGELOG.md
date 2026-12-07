@@ -14,6 +14,10 @@ All notable changes to kra-etims-sdk are documented here.
   delivery history, failed-delivery retry and one-time signing secrets from
   sync and async clients.
 
+### Deprecated
+- `get_sale_status` and `get_sale_status_typed` use the `purchase_id` keyword
+  in sync and async clients. The old `invc_no` keyword warns and keeps working.
+
 ## [0.8.3] - 2026-11-25
 
 ### Fixed

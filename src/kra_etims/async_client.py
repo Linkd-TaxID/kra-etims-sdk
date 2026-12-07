@@ -395,10 +395,13 @@ class AsyncKRAeTIMSClient(_BaseKRAeTIMSClient):
         from .outcomes import SaleResult
         return SaleResult.from_result(await self.submit_sale(invoice, idempotency_key=idempotency_key))
 
-    async def get_sale_status_typed(self, invc_no: int) -> "SaleStatusResult":
+    async def get_sale_status_typed(
+        self, purchase_id: int | None = None, *, invc_no: int | None = None
+    ) -> "SaleStatusResult":
         """Inspect the original sale without issuing another fiscal call."""
         from .outcomes import SaleStatusResult
-        return SaleStatusResult.from_result(await self.get_sale_status(invc_no))
+        purchase_id = self._sale_purchase_id(purchase_id, invc_no)
+        return SaleStatusResult.from_result(await self.get_sale_status(purchase_id))
 
     async def lookup_customer(self, pin: str) -> Dict[str, Any]:
         """Read taxpayer information through this branch's protocol; does not register a customer."""
@@ -437,10 +440,13 @@ class AsyncKRAeTIMSClient(_BaseKRAeTIMSClient):
             raise ValueError("Supply exactly one original sale lookup identity")
         return await self._request("GET", "/v2/etims/sales/search?"+urlencode(selected))
 
-    async def get_sale_status(self, invc_no: int) -> Dict[str, Any]:
+    async def get_sale_status(
+        self, purchase_id: int | None = None, *, invc_no: int | None = None
+    ) -> Dict[str, Any]:
         """
         Poll the ground-truth outcome of a sale that returned 202 PENDING_SYNC
-        from :meth:`submit_sale` (middleware Track C4). Polling with backoff is
+        from :meth:`submit_sale` (middleware Track C4). Pass TaxID's ``purchaseId``.
+        The older ``invc_no`` keyword is deprecated. Polling with backoff is
         the supported path; webhooks are optional, deployment-dependent,
         at-least-once and signed per branch, so do not rely on them. See
         :meth:`KRAeTIMSClient.get_sale_status` for full semantics.
@@ -448,7 +454,8 @@ class AsyncKRAeTIMSClient(_BaseKRAeTIMSClient):
         :raises KRAeTIMSError: HTTP 404 — no sale with this ``purchaseId`` for
             the authenticated tenant.
         """
-        return await self._request("GET", f"/v2/etims/sales/{invc_no}/status")
+        purchase_id = self._sale_purchase_id(purchase_id, invc_no)
+        return await self._request("GET", f"/v2/etims/sales/{purchase_id}/status")
 
     # ------------------------------------------------------------------
     # Category 7 — Credit Notes

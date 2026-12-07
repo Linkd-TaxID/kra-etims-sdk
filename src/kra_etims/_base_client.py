@@ -13,6 +13,7 @@ Both transports use httpx:
 import json as _json
 import os
 import re
+import warnings
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional
 
@@ -229,6 +230,21 @@ class _BaseKRAeTIMSClient(ABC):
     # ------------------------------------------------------------------
     # Request construction helpers
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _sale_purchase_id(purchase_id: int | None, invc_no: int | None) -> int:
+        if invc_no is None:
+            if purchase_id is None:
+                raise TypeError("get_sale_status() requires purchase_id")
+            return purchase_id
+        if purchase_id is not None:
+            raise TypeError("Supply purchase_id or invc_no, not both")
+        warnings.warn(
+            "invc_no is deprecated; use purchase_id with the TaxID purchaseId",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return invc_no
 
     def _build_url(self, path: str) -> str:
         return f"{self.base_url}/{path.lstrip('/')}"

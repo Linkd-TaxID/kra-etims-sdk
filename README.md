@@ -208,6 +208,13 @@ reference instead of rebuilding them with a new date or identifier. If you omit
 Delegated sales require an explicit key. See the [platform sessions guide](docs/authorised-operations.md)
 for scoped, refreshable branch clients.
 
+Store the `purchaseId` returned by TaxID and poll with
+`get_sale_status(purchase_id=...)` or `get_sale_status_typed(purchase_id=...)`.
+Positional calls still work. The older `invc_no=` keyword is deprecated.
+When you only have your own invoice reference, use
+`find_sale(client_reference=...)` on the original merchant's branch client.
+The SDK sends `SaleInvoice.invcNo` as that client reference.
+
 ```python
 try:
     receipt = client.submit_sale(invoice, idempotency_key="INV-0001")
