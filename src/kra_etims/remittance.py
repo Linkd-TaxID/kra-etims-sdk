@@ -1,5 +1,6 @@
 """Reviewed operator evidence; no KRA filing, payment or independent verification."""
 from datetime import datetime, date, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 from typing import Literal
 from pydantic import Field, model_validator
@@ -112,9 +113,9 @@ class RemittanceCase(LedgerModel):
     withholdingReviewRequired: bool
     pendingEvidence: Money
     reconciledSuppliedEvidence: Money
-    pendingRemittance: Money = 0
-    suppliedPaymentEvidence: Money = 0
-    verifiedRemittance: Money = 0
+    pendingRemittance: Money = Decimal("0")
+    suppliedPaymentEvidence: Money = Decimal("0")
+    verifiedRemittance: Money = Decimal("0")
     deadlineVerification: str = "OPERATOR_CALENDAR_SUPPLIED_UNVERIFIED"
     audit: list[RemittanceAudit]
 

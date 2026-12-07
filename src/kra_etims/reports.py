@@ -64,8 +64,8 @@ if TYPE_CHECKING:
 
 class TaxBreakdown(BaseModel):
     """Per-band taxable (net) and VAT amounts for a single KRA tax band."""
-    taxable_amount: Decimal = Field(Decimal("0"), description="Net taxable amount (excl. VAT)")
-    tax_amount:     Decimal = Field(Decimal("0"), description="VAT / levy amount")
+    taxable_amount: Decimal = Field(default=Decimal("0"), description="Net taxable amount (excl. VAT)")
+    tax_amount:     Decimal = Field(default=Decimal("0"), description="VAT / levy amount")
 
 
 class XReport(BaseModel):

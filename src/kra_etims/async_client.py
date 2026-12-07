@@ -10,7 +10,7 @@ import hashlib
 import time
 import warnings
 from collections.abc import Awaitable, Callable
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TYPE_CHECKING, cast
 
 import httpx
 
@@ -47,6 +47,9 @@ from .models import (
 # parallelism only hides RTT; beyond a few, waiters are diverted to the
 # server-side queue and come back PENDING_SYNC instead of signed.
 _FLUSH_CONCURRENCY = 4
+
+if TYPE_CHECKING:
+    from .outcomes import SaleResult, SaleStatusResult
 
 
 class AsyncKRAeTIMSClient(_BaseKRAeTIMSClient):
@@ -280,7 +283,7 @@ class AsyncKRAeTIMSClient(_BaseKRAeTIMSClient):
 
     async def list_tenants(self) -> List[Dict[str, Any]]:
         """Operator-only safe onboarding summaries; never returns communication keys."""
-        return await self._request("GET", "/v2/admin/tenants")
+        return cast(List[Dict[str, Any]], await self._request("GET", "/v2/admin/tenants"))
 
     # ------------------------------------------------------------------
     # Category 1 — Device Initialisation

@@ -20,6 +20,10 @@ All notable changes to kra-etims-sdk are documented here.
 - `get_sale_status` and `get_sale_status_typed` use the `purchase_id` keyword
   in sync and async clients. The old `invc_no` keyword warns and keeps working.
 
+### Development
+- CI runs Ruff and mypy. The wheel smoke test surfaces dependency-install errors
+  and limits how long pip can run.
+
 ## [0.8.3] - 2026-11-25
 
 ### Fixed

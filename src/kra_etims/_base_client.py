@@ -15,7 +15,8 @@ import os
 import re
 import warnings
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional
+from collections.abc import Coroutine
+from typing import Any, Dict, NoReturn, Optional
 
 import httpx
 from pydantic import ValidationError
@@ -258,7 +259,7 @@ class _BaseKRAeTIMSClient(ABC):
         return _encode_json_body(json)
 
     @staticmethod
-    def _unsupported_update_stock() -> None:
+    def _unsupported_update_stock() -> NoReturn:
         import warnings
         warnings.warn(
             "update_stock() targets the legacy /v2/etims/stock route, which TaxID refuses "
@@ -273,7 +274,7 @@ class _BaseKRAeTIMSClient(ABC):
         )
 
     @staticmethod
-    def _unsupported_compliance() -> None:
+    def _unsupported_compliance() -> NoReturn:
         import warnings
         warnings.warn(
             "check_compliance() targets a route TaxID does not serve and will be removed. "
@@ -378,7 +379,7 @@ class _BaseKRAeTIMSClient(ABC):
         resp: httpx.Response,
         method: str,
         idempotency_key: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> Any:
         body, _, body_code = self._error_fields(resp)
         metadata = ResponseMetadata(
             http_status=resp.status_code,
@@ -426,7 +427,7 @@ class _BaseKRAeTIMSClient(ABC):
             raise KRAeTIMSError(message) from invalid
 
     @staticmethod
-    def _typed_result(model: type[BaseModel], result: Any) -> Any:
+    def _typed_result(model: type[StockOperationResult] | type[StockMasterResult], result: Any) -> Any:
         """Build a typed stock result from an already-validated body, keeping its metadata."""
         typed = model.model_validate(result)
         typed.response_metadata = getattr(result, "response_metadata", None)
@@ -437,7 +438,7 @@ class _BaseKRAeTIMSClient(ABC):
         resp: httpx.Response,
         method: str,
         idempotency_key: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> Any:
         """
         Parse an httpx.Response into a typed result dict, raising on any error.
 
@@ -643,6 +644,7 @@ class _BaseKRAeTIMSClient(ABC):
         mutating call is ambiguous and must be reconciled with the same
         idempotency key, never re-issued under a new one.
         """
+        error: KRAeTIMSError
         if isinstance(exc, _NOT_SENT_ERRORS):
             error = TIaaSUnavailableError()
         elif method.upper() in _MUTATING_METHODS:
@@ -657,7 +659,7 @@ class _BaseKRAeTIMSClient(ABC):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def _authenticate(self) -> None:
+    def _authenticate(self) -> None | Coroutine[Any, Any, None]:
         """
         Ensure a valid auth token is available before each request.
 

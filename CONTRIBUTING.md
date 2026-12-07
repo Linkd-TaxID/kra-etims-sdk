@@ -68,3 +68,25 @@ unpacked bytes using `.github/gitleaks.toml`. Optional local runs without that
 flag still enforce membership and the lightweight content policy; they do not
 replace the required release secret scan. Findings fail publication without
 printing their values.
+
+## SDK checks
+
+Use a supported Python, 3.10 through 3.13, for a fresh editable environment.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev,cli,otel]" mypy==2.4.1 ruff==0.17.6
+.venv/bin/python -m ruff check src tests
+.venv/bin/python -m mypy src/kra_etims
+.venv/bin/python -m pytest -m "not slow"
+```
+
+CI also runs the slow wheel-install smoke test. Its isolated environment
+resolves the wheel's dependencies and CLI extras through the configured pip
+index. An offline run needs a populated wheelhouse, specified with
+`PIP_NO_INDEX=1` and `PIP_FIND_LINKS=/path/to/wheelhouse`. To diagnose a
+fresh install directly, run the same test on its own.
+
+```sh
+.venv/bin/python -m pytest tests/test_packaging.py::test_wheel_installs_and_cli_runs
+```
