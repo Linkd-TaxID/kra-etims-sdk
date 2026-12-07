@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from .webhooks import WebhookInterface
+from .withholding import WithholdingInterface
 from ._base_client import _BaseKRAeTIMSClient
 from ._telemetry import inject_trace_context, span as _span
 from .exceptions import (
@@ -79,9 +80,8 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         return WebhookInterface(self)
 
     @property
-    def withholding(self):
+    def withholding(self) -> WithholdingInterface:
         """Accounting ledger and supplied remittance evidence; no KRA money movement."""
-        from .withholding import WithholdingInterface
         return WithholdingInterface(self)
 
     def __init__(
