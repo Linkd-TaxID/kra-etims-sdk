@@ -1,0 +1,999 @@
+openapi: 3.1.0
+info:
+  title: TaxID eTIMS API
+  version: 2.0.0-draft.1
+  summary: Fiscal receipt infrastructure for KRA eTIMS (OSCU/VSCU), embedded in POS, ERP and accounting software.
+  description: |
+    Integrator-facing surface of the TaxID `/v2` API: sales, credit notes, items,
+    customers, branch device state, stock, daily reports and platform branch sessions.
+
+    **Status: draft, derived from the Python SDK (`taxid-etims` 0.8.3), not generated
+    from the server.** Request bodies, routes, headers and status handling mirror what
+    the SDK sends and parses. Response objects that the SDK passes through without
+    validating are left open (`additionalProperties: true`). Verify against the TaxID
+    backend before publishing as authoritative.
+
+    Current invited access simulates receipt workflows; it issues no fiscal invoices
+    and makes no KRA submissions. `SIGNED` from the simulator is not KRA acceptance.
+
+    Out of scope for this draft: operator routes (`/v2/admin/*`), withholding
+    (`/v2/withholding/*`), supplier gateway (`/v2/gateway/*`, fiscal submission
+    unavailable) and the removed legacy routes (`/v2/etims/reverse`,
+    `/v2/etims/stock`, `/v2/etims/stock/batch`, `/v2/etims/compliance/{pin}`).
+
+    ## Retry safety
+    Fiscal mutations (sale, credit note, stock) carry an `Idempotency-Key`. The server
+    hashes the route and the exact request body bytes, so a retry must resend the same
+    key **and byte-identical body**. A 500/502/504, a 503 on a mutation, a read or write
+    timeout, or a malformed 2xx body leaves the outcome unknown: inspect the original
+    (`GET /v2/etims/sales/search?operationKey=...` or the status route) before any
+    replay, and never resubmit under a new key.
+
+    ## KRA result codes
+    Some 200 bodies carry a KRA `resultCd`. `0`, `00`, `000`, `0000` and `001` (empty
+    list) are success; any other code is an application error. Reference:
+    https://docs.taxid.co.ke
+  license:
+    name: MIT
+    identifier: MIT
+  contact:
+    name: TaxID
+    url: https://taxid.co.ke
+servers:
+  - url: https://api.taxid.co.ke
+    description: Default origin. Invited workspaces may assign a different API origin.
+security:
+  - bearerAuth: []
+tags:
+  - name: Sales
+    description: Sign sales and follow their outcome.
+  - name: Credit notes
+    description: Return quantities from a signed sale.
+  - name: Items
+    description: Register catalogue items.
+  - name: Customers
+    description: Look up and register buyers.
+  - name: Device
+    description: Branch control-unit state and KRA reference data.
+  - name: Stock
+    description: Stock movements and absolute remaining quantity.
+  - name: Reports
+    description: Daily X and Z totals.
+  - name: Platform
+    description: Scoped branch capabilities for multi-merchant platforms.
+
+paths:
+  /v2/etims/sale:
+    post:
+      tags: [Sales]
+      operationId: submitSale
+      summary: Submit a sale for signing
+      description: |
+        Flat sale contract; TaxID builds the KRA `TrnsSalesSaveWrReq` server-side.
+        Send either `taxBand` (single band, no discounts, no classification) or `items`
+        (mixed band, discounted or classified; every line then needs `itemClsCd`).
+        A 202 `PENDING_SYNC` is accepted, not signed: follow it with
+        `GET /v2/etims/sales/{purchaseId}/status`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaleRequest' }
+      responses:
+        '200':
+          description: Sale outcome.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            X-TaxID-Environment: { $ref: '#/components/headers/X-TaxID-Environment' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaleResult' }
+        '202':
+          description: Accepted for signing (`PENDING_SYNC`); poll the status route.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaleResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '425': { $ref: '#/components/responses/InFlight' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v2/etims/sales/{purchaseId}/status:
+    get:
+      tags: [Sales]
+      operationId: getSaleStatus
+      summary: Read the current outcome of a sale
+      description: |
+        `purchaseId` is TaxID's identifier from the submit response, not the KRA
+        invoice sequence. Poll with exponential backoff and jitter (for example 2 s
+        doubling to 60 s) and honour `Retry-After` on 429. `RECONCILIATION_REQUIRED`
+        can still become `SIGNED` under the same `purchaseId`: never resubmit it.
+      parameters:
+        - $ref: '#/components/parameters/PurchaseId'
+      responses:
+        '200':
+          description: Current sale state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaleStatusResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v2/etims/sales/search:
+    get:
+      tags: [Sales]
+      operationId: findSale
+      summary: Find an original sale after a timeout
+      description: Supply exactly one lookup identity. Inspection only; never submits.
+      parameters:
+        - { name: clientReference, in: query, schema: { type: string } }
+        - { name: operationKey, in: query, description: The original Idempotency-Key., schema: { type: string } }
+        - { name: requestId, in: query, schema: { type: string } }
+        - { name: transactionId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The original sale.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaleStatusResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v2/etims/sales/{purchaseId}/original:
+    get:
+      tags: [Sales]
+      operationId: getSaleOriginal
+      summary: Inspect the original business payload
+      parameters:
+        - $ref: '#/components/parameters/PurchaseId'
+      responses:
+        '200':
+          description: Original payload and safe protocol identity; no fiscal status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaleOriginalResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v2/etims/sale/{purchaseId}/credit-note:
+    post:
+      tags: [Credit notes]
+      operationId: issueCreditNote
+      summary: Return original quantities
+      description: |
+        Requires a stable `clientReference` or `Idempotency-Key`. Omitted selections
+        reverse the remaining original quantities. Prices, discounts and tax are derived
+        by the server from the original sale.
+      parameters:
+        - $ref: '#/components/parameters/PurchaseId'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreditNoteRequest' }
+      responses:
+        '200':
+          description: Credit note outcome.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditNoteResult' }
+        '202':
+          description: Accepted; not yet signed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditNoteResult' }
+        '409':
+          description: A credit note already exists for this identity, or an earlier claim is unresolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditNoteConflict' }
+        '422':
+          description: Return exceeds the original amount or quantity.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditNoteExceeds' }
+        '425': { $ref: '#/components/responses/InFlight' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v2/etims/items:
+    post:
+      tags: [Items]
+      operationId: registerItem
+      summary: Register a catalogue item
+      description: |
+        `sku` is your product identifier; TaxID derives the fiscal `itemCd`. An unknown
+        registration outcome requires reviewing the original operation: do not replace
+        the SKU.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ItemRegistration' }
+      responses:
+        '200':
+          description: Registration result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ItemRegistrationResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v2/etims/items/bulk-import:
+    post:
+      tags: [Items]
+      operationId: bulkImportItems
+      summary: Register a catalogue from CSV
+      description: Rows are registered independently. 207 means some rows failed; check `failed`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, contentMediaType: text/csv }
+      responses:
+        '200':
+          description: All rows registered.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BulkImportResult' }
+        '207':
+          description: Some rows failed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BulkImportResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /v2/etims/customers/lookup:
+    get:
+      tags: [Customers]
+      operationId: lookupCustomer
+      summary: Look up a taxpayer PIN through the branch protocol
+      description: Read-only; does not register a customer.
+      parameters:
+        - name: pin
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/KraPin' }
+      responses:
+        '200':
+          description: Taxpayer information as returned by the control unit.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenObject' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v2/etims/customers:
+    post:
+      tags: [Customers]
+      operationId: registerCustomer
+      summary: Register a branch customer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerRegistration' }
+      responses:
+        '200':
+          description: Registration result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenObject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /v2/etims/device:
+    get:
+      tags: [Device]
+      operationId: getDeviceStatus
+      summary: Read the branch's onboarding checkpoint
+      responses:
+        '200': { $ref: '#/components/responses/OpenObject' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/device/health:
+    get:
+      tags: [Device]
+      operationId: getDeviceHealth
+      summary: Read-only protocol probe for this branch
+      description: Does not prove central KRA synchronisation.
+      responses:
+        '200': { $ref: '#/components/responses/OpenObject' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/device/capabilities:
+    get:
+      tags: [Device]
+      operationId: getCapabilities
+      summary: Branch engineering support and restrictions
+      description: Never authorization or KRA approval.
+      responses:
+        '200': { $ref: '#/components/responses/OpenObject' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/device/monitoring:
+    get:
+      tags: [Device]
+      operationId: getDeviceMonitoring
+      summary: Local protocol observations
+      responses:
+        '200': { $ref: '#/components/responses/OpenObject' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/device/metadata:
+    get:
+      tags: [Device]
+      operationId: getMetadata
+      summary: Read KRA codes, classifications or notices
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [CODES, CLASSIFICATIONS, NOTICES] }
+        - name: since
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Timestamp14' }
+      responses:
+        '200': { $ref: '#/components/responses/OpenObject' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/init:
+    post:
+      tags: [Device]
+      operationId: initializeBranch
+      summary: Initialise this credential's stored branch identity
+      description: Inspect uncertain states (`OUTCOME_UNKNOWN`, `KEY_REQUIRED`) without replay.
+      responses:
+        '200': { $ref: '#/components/responses/OpenObject' }
+        '202': { $ref: '#/components/responses/OpenObject' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/init-handshake:
+    get:
+      tags: [Device]
+      operationId: initializeDeviceHandshake
+      summary: Initialise the branch through its VSCU/OSCU selection
+      description: |
+        `READY` confirms the persisted checkpoint. `OUTCOME_UNKNOWN` or `KEY_REQUIRED`
+        require recovery; do not automatically resend. No communication key is returned.
+      responses:
+        '200': { $ref: '#/components/responses/OpenObject' }
+        '202': { $ref: '#/components/responses/OpenObject' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v2/etims/stock/adjustment:
+    post:
+      tags: [Stock]
+      operationId: submitStockAdjustment
+      summary: Submit a stock movement
+      description: The server assigns `sarNo` and computes totals; do not send them.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StockAdjustmentRequest' }
+      responses:
+        '200':
+          description: Stock outcome.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockOperationResult' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v2/etims/stock/operations/{operationKey}:
+    get:
+      tags: [Stock]
+      operationId: inspectStockOperation
+      summary: Read the retained stock outcome
+      parameters:
+        - $ref: '#/components/parameters/OperationKey'
+      responses:
+        '200':
+          description: Stock outcome.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockOperationResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v2/etims/stock/master:
+    post:
+      tags: [Stock]
+      operationId: submitStockMaster
+      summary: Send the absolute remaining quantity
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StockMasterRequest' }
+      responses:
+        '200':
+          description: Stock master outcome.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockMasterResult' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/stock/master/operations/{operationKey}:
+    get:
+      tags: [Stock]
+      operationId: inspectStockMaster
+      summary: Inspect the original stock master operation
+      parameters:
+        - $ref: '#/components/parameters/OperationKey'
+      responses:
+        '200':
+          description: Stock master outcome.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockMasterResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v2/reports/daily-x:
+    get:
+      tags: [Reports]
+      operationId: getXReport
+      summary: Interim totals for a day
+      description: Safe at any time; does not close the period.
+      parameters:
+        - $ref: '#/components/parameters/ReportDate'
+      responses:
+        '200':
+          description: X report.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DailyReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/reports/daily-z:
+    post:
+      tags: [Reports]
+      operationId: getZReport
+      summary: End-of-day totals (once per date)
+      description: |
+        Finalises a local aggregate. No remote fiscal-close endpoint is called and local
+        closure does not establish KRA acknowledgement. A second call for the same date
+        returns 409 `Z_REPORT_ALREADY_ISSUED`.
+      parameters:
+        - $ref: '#/components/parameters/ReportDate'
+      responses:
+        '200':
+          description: Z report.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DailyReport' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v2/platform/branch-sessions:
+    post:
+      tags: [Platform]
+      operationId: createBranchSession
+      summary: Mint a scoped branch capability from a platform credential
+      description: |
+        For platforms acting for many merchants (POS vendors, marketplaces). The
+        platform credential is used only here and for revocation, never on fiscal
+        routes; the returned `accessToken` is the bearer for branch calls. The server
+        may cap the TTL.
+      security:
+        - platformAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BranchSessionRequest' }
+      responses:
+        '200':
+          description: Branch capability.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BranchSession' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v2/platform/branch-sessions/{capabilityId}/revoke:
+    post:
+      tags: [Platform]
+      operationId: revokeBranchSession
+      summary: Revoke a branch capability
+      security:
+        - platformAuth: []
+      parameters:
+        - name: capabilityId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200': { description: Revoked. }
+        '204': { description: Revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Branch API key from the TaxID workspace, or a branch session `accessToken`.
+    platformAuth:
+      type: http
+      scheme: bearer
+      description: Platform credential; only for `/v2/platform/*`.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Stable per business operation. Reuse with a byte-identical body on retry.
+      schema: { type: string, minLength: 1, maxLength: 255 }
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 255 }
+    PurchaseId:
+      name: purchaseId
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    OperationKey:
+      name: operationKey
+      in: path
+      required: true
+      schema: { type: string, minLength: 1 }
+    ReportDate:
+      name: date
+      in: query
+      required: true
+      schema: { type: string, format: date }
+
+  headers:
+    X-Request-Id:
+      schema: { type: string }
+    X-TaxID-Environment:
+      schema: { type: string, enum: [SANDBOX, PRODUCTION] }
+    Retry-After:
+      schema: { type: string }
+
+  responses:
+    OpenObject:
+      description: JSON object; shape is deployment-dependent and passed through by the SDKs.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/OpenObject' }
+    BadRequest:
+      description: Validation failure.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing or inactive credential.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Scope denied, or `WORKER_DEFERRED` (retryable with the same key and body).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: |
+        Only a body with `status: ERROR` and `code: NOT_FOUND` shows that TaxID looked
+        the resource up; a 404 from an edge or proxy does not.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: |
+        Conflict. `IDEMPOTENT_RESULT_LOOKUP_REQUIRED`, `IDEMPOTENT_IDENTITY_UNAVAILABLE`
+        and `IDEMPOTENCY_SCOPE_UNBOUND` mean an earlier claim exists whose outcome is
+        unknown: look up the original, do not resubmit under a new key.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unprocessable:
+      description: |
+        Terminal rejection. `IDEMPOTENCY_KEY_REUSED` (same key, different body) and
+        `FISCAL_IDENTITY_CONFLICT` are conflicts.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InFlight:
+      description: The first request with this key is still running (`IDEMPOTENT_REQUEST_IN_FLIGHT`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Rate limited; honour `Retry-After`.
+      headers:
+        Retry-After: { $ref: '#/components/headers/Retry-After' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ServerError:
+      description: On a mutation, the outcome is unknown; inspect before replay.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unavailable:
+      description: |
+        Discriminated by body: `code: KRA_CONNECTIVITY_TIMEOUT` (24-hour VSCU offline
+        ceiling), `oscu_code` present (transient OSCU failure), `code: WORKER_STOPPING`
+        (refused before dispatch, retryable). Anything else on a mutation may follow a
+        commit and is ambiguous.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    OpenObject:
+      type: object
+      additionalProperties: true
+
+    Decimal:
+      description: Decimal amount as a string, never a binary float (for example `"5800.00"`).
+      type: string
+      pattern: '^-?\d+(\.\d+)?$'
+
+    DecimalLike:
+      description: Decimal sent by the server as a JSON number or a string.
+      oneOf:
+        - type: number
+        - $ref: '#/components/schemas/Decimal'
+
+    KraPin:
+      type: string
+      pattern: '^[A-Z]\d{9}[A-Z]$'
+      examples: [A000123456B]
+
+    Timestamp14:
+      type: string
+      pattern: '^\d{14}$'
+      description: yyyyMMddHHmmss
+
+    TaxBand:
+      type: string
+      enum: [A, B, C, D, E]
+      description: |
+        A exempt (0%), B standard (16%), C zero-rated (0%), D non-VAT (0%), E special
+        (historical 8% default; confirm against current KRA codes).
+
+    PaymentType:
+      type: string
+      pattern: '^0[1-9]$'
+      description: KRA payment type code (01 cash … 06 mobile money).
+
+    FiscalStatus:
+      type: string
+      enum: [SIGNED, PENDING_SYNC, OUTCOME_UNKNOWN, RECONCILIATION_REQUIRED, NOT_SENT, FAILED, SYNCED]
+
+    SaleItem:
+      type: object
+      additionalProperties: false
+      required: [sku, itemNm, taxTyCd, qty, unitPrice]
+      properties:
+        sku: { type: string, minLength: 1 }
+        itemNm: { type: string, minLength: 1 }
+        itemClsCd: { type: string, pattern: '^[0-9]{8,10}$' }
+        taxTyCd: { $ref: '#/components/schemas/TaxBand' }
+        qty: { $ref: '#/components/schemas/Decimal' }
+        unitPrice: { $ref: '#/components/schemas/Decimal' }
+        pkgUnitCd: { type: string, default: NT }
+        qtyUnitCd: { type: string, default: U }
+        discount: { $ref: '#/components/schemas/Decimal' }
+        discountRate: { $ref: '#/components/schemas/Decimal' }
+
+    SaleRequest:
+      type: object
+      additionalProperties: false
+      required: [supplierPin, clientReference, amount, invoiceDate, itemDescription, taxAmount, pmtTyCd]
+      properties:
+        supplierPin: { $ref: '#/components/schemas/KraPin' }
+        clientReference: { type: string, minLength: 1, description: Your invoice number. }
+        amount: { $ref: '#/components/schemas/Decimal' }
+        invoiceDate: { type: string, format: date }
+        itemDescription: { type: string, maxLength: 200 }
+        taxAmount: { $ref: '#/components/schemas/Decimal' }
+        pmtTyCd: { $ref: '#/components/schemas/PaymentType' }
+        taxBand: { $ref: '#/components/schemas/TaxBand' }
+        items:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/SaleItem' }
+        buyerPin: { $ref: '#/components/schemas/KraPin' }
+        buyerName: { type: string }
+      oneOf:
+        - required: [taxBand]
+          not: { required: [items] }
+        - required: [items]
+          not: { required: [taxBand] }
+
+    SaleResult:
+      type: object
+      additionalProperties: true
+      required: [purchaseId, status]
+      properties:
+        purchaseId: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/FiscalStatus' }
+        clientReference: { type: [string, 'null'] }
+        requestId: { type: [string, 'null'] }
+        cuInvoiceNumber: { type: [string, 'null'] }
+        sdcId: { type: [string, 'null'] }
+        receiptSignature: { type: [string, 'null'] }
+        kraQrPayload: { type: [string, 'null'], description: 'date#time#cuNumber#receiptNo#internalData#signature' }
+        vscuTimestamp: { type: [string, 'null'] }
+      description: '`SIGNED` requires non-blank `cuInvoiceNumber`, `sdcId` and `receiptSignature`.'
+
+    SaleStatusResult:
+      allOf:
+        - $ref: '#/components/schemas/SaleResult'
+        - type: object
+          properties:
+            failureReason: { type: [string, 'null'] }
+
+    SaleOriginalResult:
+      type: object
+      additionalProperties: true
+      required: [purchaseId]
+      properties:
+        purchaseId: { type: integer, minimum: 1 }
+
+    CreditNoteReason:
+      type: string
+      enum: ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12']
+      description: |
+        01 missing quantity, 02 missing item, 03 damaged, 04 wasted, 05 raw material
+        shortage, 06 refund, 07 wrong customer PIN, 08 wrong customer name, 09 wrong
+        price, 10 wrong quantity, 11 wrong items, 12 wrong tax type.
+
+    ReturnLine:
+      type: object
+      additionalProperties: false
+      required: [originalItemSeq, qty]
+      properties:
+        originalItemSeq: { type: integer, minimum: 1 }
+        qty: { $ref: '#/components/schemas/Decimal' }
+
+    CreditNoteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        clientReference: { type: string }
+        reason: { type: string }
+        reasonCode: { $ref: '#/components/schemas/CreditNoteReason' }
+        returnLines:
+          type: array
+          items: { $ref: '#/components/schemas/ReturnLine' }
+        items:
+          deprecated: true
+          type: array
+          items: { $ref: '#/components/schemas/OpenObject' }
+
+    CreditNoteResult:
+      type: object
+      additionalProperties: true
+      required: [creditNoteId, originalPurchaseId, status]
+      properties:
+        creditNoteId: { type: integer, minimum: 1 }
+        originalPurchaseId: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/FiscalStatus' }
+        clientReference: { type: [string, 'null'] }
+        requestId: { type: [string, 'null'] }
+        cuInvoiceNumber: { type: [string, 'null'] }
+        sdcId: { type: [string, 'null'] }
+        receiptSignature: { type: [string, 'null'] }
+        kraQrPayload: { type: [string, 'null'] }
+        vscuTimestamp: { type: [string, 'null'] }
+
+    CreditNoteConflict:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          properties:
+            existingCreditNoteId: { type: [integer, 'null'] }
+            existingCuInvoiceNo: { type: [string, 'null'] }
+
+    CreditNoteExceeds:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          properties:
+            remaining: { $ref: '#/components/schemas/DecimalLike' }
+            alreadyReversed: { $ref: '#/components/schemas/DecimalLike' }
+            originalItemSeq: { type: integer }
+            remainingQuantity: { $ref: '#/components/schemas/DecimalLike' }
+
+    ItemRegistration:
+      type: object
+      additionalProperties: false
+      required: [sku, itemNm, itemClsCd, taxTyCd, qty, unitPrice]
+      properties:
+        sku: { type: string, minLength: 1, maxLength: 255 }
+        itemNm: { type: string, minLength: 1, maxLength: 200 }
+        itemClsCd: { type: string, pattern: '^[0-9]{8,10}$' }
+        taxTyCd: { $ref: '#/components/schemas/TaxBand' }
+        qty: { $ref: '#/components/schemas/Decimal' }
+        unitPrice: { $ref: '#/components/schemas/Decimal' }
+        bcd: { type: [string, 'null'], maxLength: 20 }
+        pkgUnitCd: { type: string }
+        qtyUnitCd: { type: string }
+
+    ItemRegistrationResult:
+      type: object
+      additionalProperties: true
+      properties:
+        itemCd: { type: string, description: Server-generated fiscal item code. }
+        vscuRegistered: { type: boolean }
+
+    BulkImportResult:
+      type: object
+      additionalProperties: true
+      properties:
+        failed: { type: integer }
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/OpenObject' }
+
+    CustomerRegistration:
+      type: object
+      additionalProperties: false
+      required: [pin, name]
+      properties:
+        pin: { $ref: '#/components/schemas/KraPin' }
+        name: { type: string, minLength: 1, maxLength: 60 }
+
+    StockAdjustmentLine:
+      type: object
+      additionalProperties: false
+      required: [itemCd, itemNm, ioType, pkgUnitCd, pkgQty, qtyUnitCd, qty, prc, totDcAmt, taxTyCd]
+      properties:
+        itemCd: { type: string }
+        itemNm: { type: string }
+        ioType: { type: string, enum: [M, A, I], description: 'M import/received (in), A adjustment (out), I issue/transfer (out)' }
+        pkgUnitCd: { type: string, default: NT }
+        pkgQty: { $ref: '#/components/schemas/Decimal' }
+        qtyUnitCd: { type: string, default: U }
+        qty: { $ref: '#/components/schemas/Decimal' }
+        prc: { $ref: '#/components/schemas/Decimal' }
+        totDcAmt: { $ref: '#/components/schemas/Decimal' }
+        taxTyCd: { $ref: '#/components/schemas/TaxBand' }
+        barcode: { type: string }
+
+    StockAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [lines, orgSarNo]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/StockAdjustmentLine' }
+        custTin: { $ref: '#/components/schemas/KraPin' }
+        custNm: { type: string }
+        remark: { type: string, maxLength: 400 }
+        orgSarNo: { type: integer, minimum: 0 }
+
+    StockOperationResult:
+      type: object
+      additionalProperties: true
+      required: [operationKey, movementId, sarNo, status, payloadSha256, totAmt, totTaxAmt]
+      properties:
+        operationKey: { type: string }
+        movementId: { type: integer }
+        sarNo: { type: integer }
+        status: { type: string, enum: [SYNCED, REJECTED, OUTCOME_UNKNOWN] }
+        payloadSha256: { type: string }
+        totAmt: { $ref: '#/components/schemas/DecimalLike' }
+        totTaxAmt: { $ref: '#/components/schemas/DecimalLike' }
+        kraAcknowledged: { type: boolean, default: false }
+
+    StockMasterRequest:
+      type: object
+      additionalProperties: false
+      required: [originalIoKey, itemCd, rsdQty]
+      properties:
+        originalIoKey: { type: string, minLength: 1, maxLength: 200 }
+        itemCd: { type: string, minLength: 1, maxLength: 20 }
+        rsdQty: { $ref: '#/components/schemas/Decimal' }
+
+    StockMasterResult:
+      type: object
+      additionalProperties: true
+      required: [operationKey, originalIoKey, itemCd, status, payloadSha256]
+      properties:
+        operationKey: { type: string }
+        originalIoKey: { type: string }
+        itemCd: { type: string }
+        status: { type: string, enum: [SYNCED, REJECTED, OUTCOME_UNKNOWN] }
+        payloadSha256: { type: string }
+        kraAcknowledged: { type: boolean, default: false }
+        transport:
+          type: array
+          items: { $ref: '#/components/schemas/OpenObject' }
+
+    BandTotals:
+      type: object
+      additionalProperties: true
+      properties:
+        count: { type: integer }
+        taxableAmount: { $ref: '#/components/schemas/DecimalLike' }
+        taxAmount: { $ref: '#/components/schemas/DecimalLike' }
+        totalAmount: { $ref: '#/components/schemas/DecimalLike' }
+
+    DailyReport:
+      type: object
+      additionalProperties: true
+      properties:
+        reportType: { type: string, enum: [X, Z] }
+        reportDate: { type: string, format: date }
+        tin: { type: string }
+        branchId: { type: string }
+        generatedAt: { type: string, format: date-time }
+        summary:
+          type: object
+          additionalProperties: true
+          properties:
+            totalCount: { type: integer }
+            totalAmount: { $ref: '#/components/schemas/DecimalLike' }
+            totalTaxAmount: { $ref: '#/components/schemas/DecimalLike' }
+            currency: { type: string, examples: [KES] }
+            taxBands:
+              type: object
+              propertyNames: { $ref: '#/components/schemas/TaxBand' }
+              additionalProperties: { $ref: '#/components/schemas/BandTotals' }
+        vscuSyncRequired: { type: boolean }
+        zReportNo: { type: [integer, 'null'] }
+        vscuAcknowledged: { type: boolean }
+        kraAcknowledged: { type: boolean }
+        closureScope: { type: string }
+        deviceFiscalCloseSupported: { type: boolean }
+
+    BranchSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [grantId, scopes, ttlSeconds]
+      properties:
+        grantId: { type: integer, minimum: 1 }
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, minLength: 1 }
+          examples: [[sale:create]]
+        ttlSeconds: { type: integer, minimum: 1, examples: [900] }
+
+    BranchSession:
+      type: object
+      additionalProperties: false
+      required: [accessToken, expiresAt, capabilityId, grantId, environment, scopes]
+      properties:
+        accessToken: { type: string }
+        expiresAt: { type: string, format: date-time }
+        capabilityId: { type: integer, minimum: 1 }
+        grantId: { type: integer, minimum: 1 }
+        environment: { type: string, enum: [SANDBOX, PRODUCTION] }
+        scopes:
+          type: array
+          items: { type: string }
+
+    Error:
+      description: TaxID flat error or RFC 9457 problem details.
+      type: object
+      additionalProperties: true
+      properties:
+        status: { description: '`ERROR` in TaxID flat errors.' }
+        code: { type: string, description: 'Stable machine code, for example `NOT_FOUND`.' }
+        errorCode: { type: string }
+        message: { type: string }
+        error: { type: string }
+        title: { type: string }
+        detail: { type: string }
+        requestId: { type: string }
+        oscu_code: { type: string }
+        vscu_code: { type: string }

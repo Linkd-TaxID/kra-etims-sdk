@@ -4,6 +4,15 @@ All notable changes to kra-etims-sdk are documented here.
 
 ## [Unreleased]
 
+### Added
+- `openapi/taxid-v2.yaml`: draft OpenAPI 3.1 description of the integrator-facing `/v2`
+  routes (sales, credit notes, items, customers, device, stock, reports, platform
+  sessions), derived from this SDK. Not generated from the server; verify before
+  publishing as authoritative.
+- `js/`: TypeScript client (`taxid-etims` on npm, 0.1.0-alpha.0). Tax arithmetic and
+  idempotent request bodies are checked byte for byte against this Python SDK via
+  `js/tests/fixtures/parity.json`; every request is validated against the OpenAPI draft.
+
 ## [0.9.0] - 2026-12-13
 
 ### Changed

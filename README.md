@@ -67,6 +67,9 @@ PIN in the simulator. Inspect the original invoice reference and practise
 failure handling before pursuing real KRA testing.
 `confirmDt` is `yyyyMMddHHmmss`.
 
+TypeScript and JavaScript: see [`js/`](js/README.md). The API is described in
+[`openapi/taxid-v2.yaml`](openapi/taxid-v2.yaml) (draft).
+
 ## Configuration
 
 | Setting | Constructor | Environment (used when constructor argument is omitted) | Default |

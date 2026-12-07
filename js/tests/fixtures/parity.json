@@ -1,0 +1,1071 @@
+{
+ "items": [
+  {
+   "args": [
+    "Consulting",
+    "SRV-001",
+    "5800",
+    "B",
+    {}
+   ],
+   "expected": {
+    "itemCd": "SRV-001",
+    "itemNm": "Consulting",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "1.0000",
+    "qtyUnitCd": "U",
+    "qty": "1.0000",
+    "uprc": "5800.00",
+    "splyAmt": "5800.00",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "5800.00",
+    "taxTyCd": "B",
+    "taxblAmt": "5000.00",
+    "taxAmt": "800.00"
+   }
+  },
+  {
+   "args": [
+    "Fee",
+    "SKU2",
+    "1000",
+    "B",
+    {
+     "priceIsInclusive": false
+    }
+   ],
+   "expected": {
+    "itemCd": "SKU2",
+    "itemNm": "Fee",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "1.0000",
+    "qtyUnitCd": "U",
+    "qty": "1.0000",
+    "uprc": "1160.00",
+    "splyAmt": "1160.00",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "1160.00",
+    "taxTyCd": "B",
+    "taxblAmt": "1000.00",
+    "taxAmt": "160.00"
+   }
+  },
+  {
+   "args": [
+    "Widget",
+    "SKU3",
+    "100",
+    "B",
+    {
+     "qty": "10"
+    }
+   ],
+   "expected": {
+    "itemCd": "SKU3",
+    "itemNm": "Widget",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "10.0000",
+    "qtyUnitCd": "U",
+    "qty": "10.0000",
+    "uprc": "100.00",
+    "splyAmt": "1000.00",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "1000.00",
+    "taxTyCd": "B",
+    "taxblAmt": "862.07",
+    "taxAmt": "137.93"
+   }
+  },
+  {
+   "args": [
+    "Measured service",
+    "SKU4",
+    "209.40",
+    "B",
+    {
+     "qty": "15.456"
+    }
+   ],
+   "expected": {
+    "itemCd": "SKU4",
+    "itemNm": "Measured service",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "15.4560",
+    "qtyUnitCd": "U",
+    "qty": "15.4560",
+    "uprc": "209.40",
+    "splyAmt": "3236.49",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "3236.49",
+    "taxTyCd": "B",
+    "taxblAmt": "2790.08",
+    "taxAmt": "446.41"
+   }
+  },
+  {
+   "args": [
+    "Maize flour 2kg",
+    "FLOUR-2KG",
+    "200",
+    "A",
+    {
+     "qty": "2"
+    }
+   ],
+   "expected": {
+    "itemCd": "FLOUR-2KG",
+    "itemNm": "Maize flour 2kg",
+    "itemClsCd": "10101601",
+    "pkgUnitCd": "NT",
+    "pkg": "2.0000",
+    "qtyUnitCd": "U",
+    "qty": "2.0000",
+    "uprc": "200.00",
+    "splyAmt": "400.00",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "400.00",
+    "taxTyCd": "A",
+    "taxblAmt": "400.00",
+    "taxAmt": "0.00"
+   }
+  },
+  {
+   "args": [
+    "Soda 500ml",
+    "SODA-500",
+    "70",
+    "B",
+    {
+     "qty": "2"
+    }
+   ],
+   "expected": {
+    "itemCd": "SODA-500",
+    "itemNm": "Soda 500ml",
+    "itemClsCd": "5059690800",
+    "pkgUnitCd": "NT",
+    "pkg": "2.0000",
+    "qtyUnitCd": "U",
+    "qty": "2.0000",
+    "uprc": "70.00",
+    "splyAmt": "140.00",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "140.00",
+    "taxTyCd": "B",
+    "taxblAmt": "120.69",
+    "taxAmt": "19.31"
+   }
+  },
+  {
+   "args": [
+    "Service",
+    "SVC-A",
+    "650",
+    "B",
+    {
+     "qty": "5",
+     "discount": "50"
+    }
+   ],
+   "expected": {
+    "itemCd": "SVC-A",
+    "itemNm": "Service",
+    "itemClsCd": "10101601",
+    "pkgUnitCd": "NT",
+    "pkg": "5.0000",
+    "qtyUnitCd": "U",
+    "qty": "5.0000",
+    "uprc": "650.00",
+    "splyAmt": "3250.00",
+    "dcRt": "0",
+    "dcAmt": "50.00",
+    "totAmt": "3200.00",
+    "taxTyCd": "B",
+    "taxblAmt": "2758.62",
+    "taxAmt": "441.38"
+   }
+  },
+  {
+   "args": [
+    "Service pct",
+    "SVC-B",
+    "999.99",
+    "B",
+    {
+     "qty": "3",
+     "discountRate": "12.5"
+    }
+   ],
+   "expected": {
+    "itemCd": "SVC-B",
+    "itemNm": "Service pct",
+    "itemClsCd": "10101601",
+    "pkgUnitCd": "NT",
+    "pkg": "3.0000",
+    "qtyUnitCd": "U",
+    "qty": "3.0000",
+    "uprc": "999.99",
+    "splyAmt": "2999.97",
+    "dcRt": "12.5",
+    "dcAmt": "375.00",
+    "totAmt": "2624.97",
+    "taxTyCd": "B",
+    "taxblAmt": "2262.91",
+    "taxAmt": "362.06"
+   }
+  },
+  {
+   "args": [
+    "Petrol",
+    "PMS",
+    "189.95",
+    "E",
+    {
+     "qty": "31.579",
+     "qtyUnitCd": "LTR"
+    }
+   ],
+   "expected": {
+    "itemCd": "PMS",
+    "itemNm": "Petrol",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "31.5790",
+    "qtyUnitCd": "LTR",
+    "qty": "31.5790",
+    "uprc": "189.95",
+    "splyAmt": "5998.43",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "5998.43",
+    "taxTyCd": "E",
+    "taxblAmt": "5554.10",
+    "taxAmt": "444.33"
+   }
+  },
+  {
+   "args": [
+    "Export",
+    "EXP-1",
+    "12345.67",
+    "C",
+    {}
+   ],
+   "expected": {
+    "itemCd": "EXP-1",
+    "itemNm": "Export",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "1.0000",
+    "qtyUnitCd": "U",
+    "qty": "1.0000",
+    "uprc": "12345.67",
+    "splyAmt": "12345.67",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "12345.67",
+    "taxTyCd": "C",
+    "taxblAmt": "12345.67",
+    "taxAmt": "0.00"
+   }
+  },
+  {
+   "args": [
+    "Non VAT",
+    "NV-1",
+    "0.01",
+    "D",
+    {
+     "qty": "7"
+    }
+   ],
+   "expected": {
+    "itemCd": "NV-1",
+    "itemNm": "Non VAT",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "7.0000",
+    "qtyUnitCd": "U",
+    "qty": "7.0000",
+    "uprc": "0.01",
+    "splyAmt": "0.07",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "0.07",
+    "taxTyCd": "D",
+    "taxblAmt": "0.07",
+    "taxAmt": "0.00"
+   }
+  },
+  {
+   "args": [
+    "Odd",
+    "ODD",
+    "0.03",
+    "B",
+    {
+     "qty": "3"
+    }
+   ],
+   "expected": {
+    "itemCd": "ODD",
+    "itemNm": "Odd",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "3.0000",
+    "qtyUnitCd": "U",
+    "qty": "3.0000",
+    "uprc": "0.03",
+    "splyAmt": "0.09",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "0.09",
+    "taxTyCd": "B",
+    "taxblAmt": "0.08",
+    "taxAmt": "0.01"
+   }
+  },
+  {
+   "args": [
+    "Penny",
+    "PNY",
+    "0.05",
+    "B",
+    {
+     "qty": "1.0001"
+    }
+   ],
+   "expected": {
+    "itemCd": "PNY",
+    "itemNm": "Penny",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "1.0001",
+    "qtyUnitCd": "U",
+    "qty": "1.0001",
+    "uprc": "0.05",
+    "splyAmt": "0.05",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "0.05",
+    "taxTyCd": "B",
+    "taxblAmt": "0.04",
+    "taxAmt": "0.01"
+   }
+  },
+  {
+   "args": [
+    "Big",
+    "BIG",
+    "9999999.99",
+    "B",
+    {
+     "qty": "3.3333"
+    }
+   ],
+   "expected": {
+    "itemCd": "BIG",
+    "itemNm": "Big",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "3.3333",
+    "qtyUnitCd": "U",
+    "qty": "3.3333",
+    "uprc": "9999999.99",
+    "splyAmt": "33332999.97",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "33332999.97",
+    "taxTyCd": "B",
+    "taxblAmt": "28735344.80",
+    "taxAmt": "4597655.17"
+   }
+  },
+  {
+   "args": [
+    "Exclusive",
+    "EX-2",
+    "123.45",
+    "B",
+    {
+     "qty": "7",
+     "priceIsInclusive": false
+    }
+   ],
+   "expected": {
+    "itemCd": "EX-2",
+    "itemNm": "Exclusive",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "7.0000",
+    "qtyUnitCd": "U",
+    "qty": "7.0000",
+    "uprc": "143.20",
+    "splyAmt": "1002.40",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "1002.40",
+    "taxTyCd": "B",
+    "taxblAmt": "864.14",
+    "taxAmt": "138.26"
+   }
+  },
+  {
+   "args": [
+    "Int price",
+    "INT",
+    250,
+    "B",
+    {
+     "qty": 4
+    }
+   ],
+   "expected": {
+    "itemCd": "INT",
+    "itemNm": "Int price",
+    "itemClsCd": null,
+    "pkgUnitCd": "NT",
+    "pkg": "4.0000",
+    "qtyUnitCd": "U",
+    "qty": "4.0000",
+    "uprc": "250.00",
+    "splyAmt": "1000.00",
+    "dcRt": "0",
+    "dcAmt": "0.00",
+    "totAmt": "1000.00",
+    "taxTyCd": "B",
+    "taxblAmt": "862.07",
+    "taxAmt": "137.93"
+   }
+  }
+ ],
+ "invoices": [
+  {
+   "invoice": {
+    "tin": "A000123456B",
+    "bhfId": "00",
+    "invcNo": "INV-0001",
+    "confirmDt": "20261207145500",
+    "pmtTyCd": "01",
+    "totItemCnt": 1,
+    "totTaxblAmt": "5000.00",
+    "totTaxAmt": "800.00",
+    "totAmt": "5800.00",
+    "itemList": [
+     {
+      "itemCd": "SRV-001",
+      "itemNm": "Consulting",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "1.0000",
+      "qtyUnitCd": "U",
+      "qty": "1.0000",
+      "uprc": "5800.00",
+      "splyAmt": "5800.00",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "5800.00",
+      "taxTyCd": "B",
+      "taxblAmt": "5000.00",
+      "taxAmt": "800.00"
+     }
+    ]
+   },
+   "body": "{\"supplierPin\":\"A000123456B\",\"clientReference\":\"INV-0001\",\"amount\":\"5800.00\",\"invoiceDate\":\"2026-12-07\",\"itemDescription\":\"Consulting\",\"taxAmount\":\"800.00\",\"pmtTyCd\":\"01\",\"taxBand\":\"B\"}"
+  },
+  {
+   "invoice": {
+    "tin": "A000123456B",
+    "bhfId": "00",
+    "invcNo": "INV-0002",
+    "confirmDt": "20261207145500",
+    "pmtTyCd": "06",
+    "totItemCnt": 2,
+    "totTaxblAmt": "3652.15",
+    "totTaxAmt": "584.34",
+    "totAmt": "4236.49",
+    "itemList": [
+     {
+      "itemCd": "SKU3",
+      "itemNm": "Widget",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "10.0000",
+      "qtyUnitCd": "U",
+      "qty": "10.0000",
+      "uprc": "100.00",
+      "splyAmt": "1000.00",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "1000.00",
+      "taxTyCd": "B",
+      "taxblAmt": "862.07",
+      "taxAmt": "137.93"
+     },
+     {
+      "itemCd": "SKU4",
+      "itemNm": "Measured service",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "15.4560",
+      "qtyUnitCd": "U",
+      "qty": "15.4560",
+      "uprc": "209.40",
+      "splyAmt": "3236.49",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "3236.49",
+      "taxTyCd": "B",
+      "taxblAmt": "2790.08",
+      "taxAmt": "446.41"
+     }
+    ]
+   },
+   "body": "{\"supplierPin\":\"A000123456B\",\"clientReference\":\"INV-0002\",\"amount\":\"4236.49\",\"invoiceDate\":\"2026-12-07\",\"itemDescription\":\"Widget, Measured service\",\"taxAmount\":\"584.34\",\"pmtTyCd\":\"06\",\"taxBand\":\"B\"}"
+  },
+  {
+   "invoice": {
+    "tin": "A000123456B",
+    "bhfId": "00",
+    "invcNo": "INV-0003",
+    "confirmDt": "20261207145500",
+    "pmtTyCd": "01",
+    "custPin": "P051234567A",
+    "custNm": "Duka la Mfano Ltd",
+    "totItemCnt": 2,
+    "totTaxblAmt": "520.69",
+    "totTaxAmt": "19.31",
+    "totAmt": "540.00",
+    "itemList": [
+     {
+      "itemCd": "FLOUR-2KG",
+      "itemNm": "Maize flour 2kg",
+      "itemClsCd": "10101601",
+      "pkgUnitCd": "NT",
+      "pkg": "2.0000",
+      "qtyUnitCd": "U",
+      "qty": "2.0000",
+      "uprc": "200.00",
+      "splyAmt": "400.00",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "400.00",
+      "taxTyCd": "A",
+      "taxblAmt": "400.00",
+      "taxAmt": "0.00"
+     },
+     {
+      "itemCd": "SODA-500",
+      "itemNm": "Soda 500ml",
+      "itemClsCd": "5059690800",
+      "pkgUnitCd": "NT",
+      "pkg": "2.0000",
+      "qtyUnitCd": "U",
+      "qty": "2.0000",
+      "uprc": "70.00",
+      "splyAmt": "140.00",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "140.00",
+      "taxTyCd": "B",
+      "taxblAmt": "120.69",
+      "taxAmt": "19.31"
+     }
+    ]
+   },
+   "body": "{\"supplierPin\":\"A000123456B\",\"clientReference\":\"INV-0003\",\"amount\":\"540.00\",\"invoiceDate\":\"2026-12-07\",\"itemDescription\":\"Maize flour 2kg, Soda 500ml\",\"taxAmount\":\"19.31\",\"pmtTyCd\":\"01\",\"items\":[{\"sku\":\"FLOUR-2KG\",\"itemNm\":\"Maize flour 2kg\",\"itemClsCd\":\"10101601\",\"taxTyCd\":\"A\",\"qty\":\"2.0000\",\"unitPrice\":\"200.00\",\"pkgUnitCd\":\"NT\",\"qtyUnitCd\":\"U\"},{\"sku\":\"SODA-500\",\"itemNm\":\"Soda 500ml\",\"itemClsCd\":\"5059690800\",\"taxTyCd\":\"B\",\"qty\":\"2.0000\",\"unitPrice\":\"70.00\",\"pkgUnitCd\":\"NT\",\"qtyUnitCd\":\"U\"}],\"buyerPin\":\"P051234567A\",\"buyerName\":\"Duka la Mfano Ltd\"}"
+  },
+  {
+   "invoice": {
+    "tin": "A000123456B",
+    "bhfId": "00",
+    "invcNo": "INV-0004",
+    "confirmDt": "20261207145500",
+    "pmtTyCd": "02",
+    "custPin": "P051234567A",
+    "custNm": "Duka la Mfano Ltd",
+    "totItemCnt": 2,
+    "totTaxblAmt": "5021.53",
+    "totTaxAmt": "803.44",
+    "totAmt": "5824.97",
+    "itemList": [
+     {
+      "itemCd": "SVC-A",
+      "itemNm": "Service",
+      "itemClsCd": "10101601",
+      "pkgUnitCd": "NT",
+      "pkg": "5.0000",
+      "qtyUnitCd": "U",
+      "qty": "5.0000",
+      "uprc": "650.00",
+      "splyAmt": "3250.00",
+      "dcRt": "0",
+      "dcAmt": "50.00",
+      "totAmt": "3200.00",
+      "taxTyCd": "B",
+      "taxblAmt": "2758.62",
+      "taxAmt": "441.38"
+     },
+     {
+      "itemCd": "SVC-B",
+      "itemNm": "Service pct",
+      "itemClsCd": "10101601",
+      "pkgUnitCd": "NT",
+      "pkg": "3.0000",
+      "qtyUnitCd": "U",
+      "qty": "3.0000",
+      "uprc": "999.99",
+      "splyAmt": "2999.97",
+      "dcRt": "12.5",
+      "dcAmt": "375.00",
+      "totAmt": "2624.97",
+      "taxTyCd": "B",
+      "taxblAmt": "2262.91",
+      "taxAmt": "362.06"
+     }
+    ]
+   },
+   "body": "{\"supplierPin\":\"A000123456B\",\"clientReference\":\"INV-0004\",\"amount\":\"5824.97\",\"invoiceDate\":\"2026-12-07\",\"itemDescription\":\"Service, Service pct\",\"taxAmount\":\"803.44\",\"pmtTyCd\":\"02\",\"items\":[{\"sku\":\"SVC-A\",\"itemNm\":\"Service\",\"itemClsCd\":\"10101601\",\"taxTyCd\":\"B\",\"qty\":\"5.0000\",\"unitPrice\":\"650.00\",\"pkgUnitCd\":\"NT\",\"qtyUnitCd\":\"U\",\"discount\":\"50.00\"},{\"sku\":\"SVC-B\",\"itemNm\":\"Service pct\",\"itemClsCd\":\"10101601\",\"taxTyCd\":\"B\",\"qty\":\"3.0000\",\"unitPrice\":\"999.99\",\"pkgUnitCd\":\"NT\",\"qtyUnitCd\":\"U\",\"discount\":\"375.00\"}],\"buyerPin\":\"P051234567A\",\"buyerName\":\"Duka la Mfano Ltd\"}"
+  },
+  {
+   "invoice": {
+    "tin": "A000123456B",
+    "bhfId": "00",
+    "invcNo": "INV-0005",
+    "confirmDt": "20261207145500",
+    "pmtTyCd": "01",
+    "totItemCnt": 7,
+    "totTaxblAmt": "0.56",
+    "totTaxAmt": "0.07",
+    "totAmt": "0.63",
+    "itemList": [
+     {
+      "itemCd": "ODD",
+      "itemNm": "Odd",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "3.0000",
+      "qtyUnitCd": "U",
+      "qty": "3.0000",
+      "uprc": "0.03",
+      "splyAmt": "0.09",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.09",
+      "taxTyCd": "B",
+      "taxblAmt": "0.08",
+      "taxAmt": "0.01"
+     },
+     {
+      "itemCd": "ODD",
+      "itemNm": "Odd",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "3.0000",
+      "qtyUnitCd": "U",
+      "qty": "3.0000",
+      "uprc": "0.03",
+      "splyAmt": "0.09",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.09",
+      "taxTyCd": "B",
+      "taxblAmt": "0.08",
+      "taxAmt": "0.01"
+     },
+     {
+      "itemCd": "ODD",
+      "itemNm": "Odd",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "3.0000",
+      "qtyUnitCd": "U",
+      "qty": "3.0000",
+      "uprc": "0.03",
+      "splyAmt": "0.09",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.09",
+      "taxTyCd": "B",
+      "taxblAmt": "0.08",
+      "taxAmt": "0.01"
+     },
+     {
+      "itemCd": "ODD",
+      "itemNm": "Odd",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "3.0000",
+      "qtyUnitCd": "U",
+      "qty": "3.0000",
+      "uprc": "0.03",
+      "splyAmt": "0.09",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.09",
+      "taxTyCd": "B",
+      "taxblAmt": "0.08",
+      "taxAmt": "0.01"
+     },
+     {
+      "itemCd": "ODD",
+      "itemNm": "Odd",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "3.0000",
+      "qtyUnitCd": "U",
+      "qty": "3.0000",
+      "uprc": "0.03",
+      "splyAmt": "0.09",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.09",
+      "taxTyCd": "B",
+      "taxblAmt": "0.08",
+      "taxAmt": "0.01"
+     },
+     {
+      "itemCd": "ODD",
+      "itemNm": "Odd",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "3.0000",
+      "qtyUnitCd": "U",
+      "qty": "3.0000",
+      "uprc": "0.03",
+      "splyAmt": "0.09",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.09",
+      "taxTyCd": "B",
+      "taxblAmt": "0.08",
+      "taxAmt": "0.01"
+     },
+     {
+      "itemCd": "ODD",
+      "itemNm": "Odd",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "3.0000",
+      "qtyUnitCd": "U",
+      "qty": "3.0000",
+      "uprc": "0.03",
+      "splyAmt": "0.09",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.09",
+      "taxTyCd": "B",
+      "taxblAmt": "0.08",
+      "taxAmt": "0.01"
+     }
+    ]
+   },
+   "body": "{\"supplierPin\":\"A000123456B\",\"clientReference\":\"INV-0005\",\"amount\":\"0.63\",\"invoiceDate\":\"2026-12-07\",\"itemDescription\":\"Odd, Odd, Odd\",\"taxAmount\":\"0.09\",\"pmtTyCd\":\"01\",\"taxBand\":\"B\"}"
+  },
+  {
+   "invoice": {
+    "tin": "A000123456B",
+    "bhfId": "00",
+    "invcNo": "INV-0006",
+    "confirmDt": "20261207145500",
+    "pmtTyCd": "06",
+    "custPin": "P051234567A",
+    "custNm": "Duka la Mfano Ltd",
+    "totItemCnt": 4,
+    "totTaxblAmt": "28737071.05",
+    "totTaxAmt": "4597931.37",
+    "totAmt": "33335002.42",
+    "itemList": [
+     {
+      "itemCd": "PNY",
+      "itemNm": "Penny",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "1.0001",
+      "qtyUnitCd": "U",
+      "qty": "1.0001",
+      "uprc": "0.05",
+      "splyAmt": "0.05",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.05",
+      "taxTyCd": "B",
+      "taxblAmt": "0.04",
+      "taxAmt": "0.01"
+     },
+     {
+      "itemCd": "BIG",
+      "itemNm": "Big",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "3.3333",
+      "qtyUnitCd": "U",
+      "qty": "3.3333",
+      "uprc": "9999999.99",
+      "splyAmt": "33332999.97",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "33332999.97",
+      "taxTyCd": "B",
+      "taxblAmt": "28735344.80",
+      "taxAmt": "4597655.17"
+     },
+     {
+      "itemCd": "EX-2",
+      "itemNm": "Exclusive",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "7.0000",
+      "qtyUnitCd": "U",
+      "qty": "7.0000",
+      "uprc": "143.20",
+      "splyAmt": "1002.40",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "1002.40",
+      "taxTyCd": "B",
+      "taxblAmt": "864.14",
+      "taxAmt": "138.26"
+     },
+     {
+      "itemCd": "INT",
+      "itemNm": "Int price",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "4.0000",
+      "qtyUnitCd": "U",
+      "qty": "4.0000",
+      "uprc": "250.00",
+      "splyAmt": "1000.00",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "1000.00",
+      "taxTyCd": "B",
+      "taxblAmt": "862.07",
+      "taxAmt": "137.93"
+     }
+    ]
+   },
+   "body": "{\"supplierPin\":\"A000123456B\",\"clientReference\":\"INV-0006\",\"amount\":\"33335002.42\",\"invoiceDate\":\"2026-12-07\",\"itemDescription\":\"Penny, Big, Exclusive\",\"taxAmount\":\"4597931.37\",\"pmtTyCd\":\"06\",\"taxBand\":\"B\",\"buyerPin\":\"P051234567A\",\"buyerName\":\"Duka la Mfano Ltd\"}"
+  },
+  {
+   "invoice": {
+    "tin": "A000123456B",
+    "bhfId": "00",
+    "invcNo": "INV-0007",
+    "confirmDt": "20261207145500",
+    "pmtTyCd": "01",
+    "totItemCnt": 1,
+    "totTaxblAmt": "12345.67",
+    "totTaxAmt": "0.00",
+    "totAmt": "12345.67",
+    "itemList": [
+     {
+      "itemCd": "EXP-1",
+      "itemNm": "Export",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "1.0000",
+      "qtyUnitCd": "U",
+      "qty": "1.0000",
+      "uprc": "12345.67",
+      "splyAmt": "12345.67",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "12345.67",
+      "taxTyCd": "C",
+      "taxblAmt": "12345.67",
+      "taxAmt": "0.00"
+     }
+    ]
+   },
+   "body": "{\"supplierPin\":\"A000123456B\",\"clientReference\":\"INV-0007\",\"amount\":\"12345.67\",\"invoiceDate\":\"2026-12-07\",\"itemDescription\":\"Export\",\"taxAmount\":\"0.00\",\"pmtTyCd\":\"01\",\"taxBand\":\"C\"}"
+  },
+  {
+   "invoice": {
+    "tin": "A000123456B",
+    "bhfId": "00",
+    "invcNo": "INV-0008",
+    "confirmDt": "20261207145500",
+    "pmtTyCd": "01",
+    "totItemCnt": 2,
+    "totTaxblAmt": "0.14",
+    "totTaxAmt": "0.00",
+    "totAmt": "0.14",
+    "itemList": [
+     {
+      "itemCd": "NV-1",
+      "itemNm": "Non VAT",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "7.0000",
+      "qtyUnitCd": "U",
+      "qty": "7.0000",
+      "uprc": "0.01",
+      "splyAmt": "0.07",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.07",
+      "taxTyCd": "D",
+      "taxblAmt": "0.07",
+      "taxAmt": "0.00"
+     },
+     {
+      "itemCd": "NV-1",
+      "itemNm": "Non VAT",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "7.0000",
+      "qtyUnitCd": "U",
+      "qty": "7.0000",
+      "uprc": "0.01",
+      "splyAmt": "0.07",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "0.07",
+      "taxTyCd": "D",
+      "taxblAmt": "0.07",
+      "taxAmt": "0.00"
+     }
+    ]
+   },
+   "body": "{\"supplierPin\":\"A000123456B\",\"clientReference\":\"INV-0008\",\"amount\":\"0.14\",\"invoiceDate\":\"2026-12-07\",\"itemDescription\":\"Non VAT, Non VAT\",\"taxAmount\":\"0.00\",\"pmtTyCd\":\"01\",\"taxBand\":\"D\"}"
+  },
+  {
+   "invoice": {
+    "tin": "A000123456B",
+    "bhfId": "00",
+    "invcNo": "INV-UNICODE",
+    "confirmDt": "20261207145500",
+    "pmtTyCd": "01",
+    "totItemCnt": 2,
+    "totTaxblAmt": "5862.07",
+    "totTaxAmt": "937.93",
+    "totAmt": "6800.00",
+    "itemList": [
+     {
+      "itemCd": "SRV-001",
+      "itemNm": "Chai ya Tangawizi — kikombe ☕ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "1.0000",
+      "qtyUnitCd": "U",
+      "qty": "1.0000",
+      "uprc": "5800.00",
+      "splyAmt": "5800.00",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "5800.00",
+      "taxTyCd": "B",
+      "taxblAmt": "5000.00",
+      "taxAmt": "800.00"
+     },
+     {
+      "itemCd": "SKU3",
+      "itemNm": "Widget",
+      "itemClsCd": null,
+      "pkgUnitCd": "NT",
+      "pkg": "10.0000",
+      "qtyUnitCd": "U",
+      "qty": "10.0000",
+      "uprc": "100.00",
+      "splyAmt": "1000.00",
+      "dcRt": "0",
+      "dcAmt": "0.00",
+      "totAmt": "1000.00",
+      "taxTyCd": "B",
+      "taxblAmt": "862.07",
+      "taxAmt": "137.93"
+     }
+    ]
+   },
+   "body": "{\"supplierPin\":\"A000123456B\",\"clientReference\":\"INV-UNICODE\",\"amount\":\"6800.00\",\"invoiceDate\":\"2026-12-07\",\"itemDescription\":\"Chai ya Tangawizi — kikombe ☕ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"taxAmount\":\"937.93\",\"pmtTyCd\":\"01\",\"taxBand\":\"B\"}"
+  }
+ ],
+ "stock": [
+  {
+   "input": {
+    "lines": [
+     {
+      "itemCd": "KE1NTU0000001",
+      "itemNm": "Flour",
+      "ioType": "M",
+      "qty": "10",
+      "prc": "180",
+      "taxTyCd": "A"
+     }
+    ]
+   },
+   "body": "{\"lines\":[{\"itemCd\":\"KE1NTU0000001\",\"itemNm\":\"Flour\",\"ioType\":\"M\",\"pkgUnitCd\":\"NT\",\"pkgQty\":\"1\",\"qtyUnitCd\":\"U\",\"qty\":\"10\",\"prc\":\"180\",\"totDcAmt\":\"0\",\"taxTyCd\":\"A\"}],\"orgSarNo\":0}"
+  },
+  {
+   "input": {
+    "lines": [
+     {
+      "itemCd": "KE1NTU0000002",
+      "itemNm": "Soda",
+      "ioType": "A",
+      "qty": "2.5",
+      "prc": "70.00",
+      "taxTyCd": "B",
+      "barcode": "6001234500012",
+      "totDcAmt": "5"
+     }
+    ],
+    "custTin": "P051234567A",
+    "custNm": "Duka",
+    "remark": "Spoilt crates",
+    "orgSarNo": 3
+   },
+   "body": "{\"lines\":[{\"itemCd\":\"KE1NTU0000002\",\"itemNm\":\"Soda\",\"ioType\":\"A\",\"pkgUnitCd\":\"NT\",\"pkgQty\":\"1\",\"qtyUnitCd\":\"U\",\"qty\":\"2.5\",\"prc\":\"70.00\",\"totDcAmt\":\"5\",\"taxTyCd\":\"B\",\"barcode\":\"6001234500012\"}],\"custTin\":\"P051234567A\",\"custNm\":\"Duka\",\"remark\":\"Spoilt crates\",\"orgSarNo\":3}"
+  }
+ ],
+ "stockMaster": [
+  {
+   "input": {
+    "originalIoKey": "stock-io-1",
+    "itemCd": "KE1NTU0000001",
+    "rsdQty": "42.50"
+   },
+   "body": "{\"originalIoKey\":\"stock-io-1\",\"itemCd\":\"KE1NTU0000001\",\"rsdQty\":\"42.50\"}"
+  }
+ ],
+ "registration": [
+  {
+   "input": {
+    "sku": "FLOUR-2KG",
+    "itemNm": "Maize flour 2kg",
+    "itemClsCd": "10101601",
+    "taxTyCd": "A",
+    "unitPrice": "200.00"
+   },
+   "body": "{\"sku\":\"FLOUR-2KG\",\"itemNm\":\"Maize flour 2kg\",\"itemClsCd\":\"10101601\",\"taxTyCd\":\"A\",\"unitPrice\":\"200.00\",\"qty\":\"1\",\"bcd\":null,\"pkgUnitCd\":\"NT\",\"qtyUnitCd\":\"U\"}"
+  }
+ ],
+ "creditNote": [
+  {
+   "input": {
+    "clientReference": "CN-0001",
+    "reason": "Damaged on delivery",
+    "returnLines": [
+     {
+      "originalItemSeq": 1,
+      "qty": "1.50"
+     }
+    ],
+    "reasonCode": "03"
+   },
+   "body": "{\"clientReference\":\"CN-0001\",\"reason\":\"Damaged on delivery\",\"returnLines\":[{\"originalItemSeq\":1,\"qty\":\"1.50\"}],\"reasonCode\":\"03\"}"
+  }
+ ]
+}
