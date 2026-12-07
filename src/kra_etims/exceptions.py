@@ -29,14 +29,14 @@ class KRAeTIMSError(Exception):
     ``Retry-After`` header and ``retry_after_seconds`` its parsed value.
     """
     code: Optional[str] = None
+    retry_after: Optional[str] = None
+    http_status: Optional[int] = None
     #: True only for a 404 whose body is TaxID's own ``NOT_FOUND`` error, not an edge's.
     taxid_not_found: bool = False
     result_cd: Optional[str]
     response_metadata: "ResponseMetadata"
     request_id: Optional[str]
     environment: Optional[str]
-    retry_after: Optional[str]
-    http_status: Optional[int]
     idempotency_key: Optional[str]
     requires_reconciliation: bool
 

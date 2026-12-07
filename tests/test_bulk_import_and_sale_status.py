@@ -194,3 +194,39 @@ async def test_async_get_sale_status_returns_receipt_fields(httpx_mock):
 
         result = await client.get_sale_status(283)
         assert result["status"] == "SYNCED"
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+@pytest.mark.parametrize("typed", [False, True])
+async def test_sale_status_purchase_id_and_deprecated_keyword(httpx_mock, async_mode, typed):
+    import inspect
+
+    client_type = AsyncKRAeTIMSClient if async_mode else KRAeTIMSClient
+    client = client_type(api_key="branch-credential", base_url="https://api.test")
+    name = "get_sale_status_typed" if typed else "get_sale_status"
+    lookup = getattr(client, name)
+    httpx_mock.add_response(
+        method="GET", url="https://api.test/v2/etims/sales/283/status",
+        json={"purchaseId": 283, "status": "PENDING_SYNC"}, is_reusable=True,
+    )
+
+    async def call(*args, **kwargs):
+        result = lookup(*args, **kwargs)
+        return await result if inspect.isawaitable(result) else result
+
+    try:
+        result = await call(purchase_id=283)
+        legacy_positional = await call(283)
+        with pytest.warns(DeprecationWarning, match="purchase_id"):
+            legacy_keyword = await call(invc_no=283)
+        assert result == legacy_positional == legacy_keyword
+        with pytest.raises(TypeError, match="requires purchase_id"):
+            await call()
+        with pytest.raises(TypeError, match="Supply purchase_id or invc_no"):
+            await call(283, invc_no=284)
+        assert len(httpx_mock.get_requests()) == 3
+    finally:
+        if async_mode:
+            await client.aclose()
+        else:
+            client.close()

@@ -4,7 +4,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 from typing import Literal
 from pydantic import Field, model_validator
-from .withholding import LedgerModel, Money, Evidence, EventIdentifier
+from .withholding import LedgerModel, Money, Evidence, EventIdentifier, WithholdingPolicy
 
 Action = Literal["REVIEW", "APPROVE", "RECORD_EVIDENCE", "RECONCILE", "RECORD_CERTIFICATE", "CANCEL"]
 State = Literal["EXPORTED", "REVIEWED", "APPROVED", "EVIDENCE_RECORDED", "RECONCILED_SUPPLIED_EVIDENCE", "CERTIFICATE_RECORDED_UNVERIFIED", "CANCELLED"]
@@ -118,3 +118,24 @@ class RemittanceCase(LedgerModel):
     verifiedRemittance: Money = Decimal("0")
     deadlineVerification: str = "OPERATOR_CALENDAR_SUPPLIED_UNVERIFIED"
     audit: list[RemittanceAudit]
+
+
+class RemittanceBatchManifest(LedgerModel):
+    operationId: str
+    cases: list[RemittanceCase]
+    byDeadline: dict[date, list[RemittanceCase]]
+    total: Money
+    policySnapshots: dict[str, WithholdingPolicy]
+    earliestDeadline: date
+    state: Literal["OPERATOR_WORK_MANIFEST"]
+    automaticKraRemittance: Literal[False]
+    evidenceVerification: Literal["SUPPLIED_UNVERIFIED"]
+    evidence: str
+    preparedBy: str
+
+
+class RemittanceBatchResult(LedgerModel):
+    batch: RemittanceBatchManifest
+    currentCases: list[RemittanceCase]
+    evidenceVerification: Literal["SUPPLIED_UNVERIFIED"]
+    verifiedRemittance: Money = Field(ge=0, le=0)

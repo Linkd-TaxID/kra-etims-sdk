@@ -21,12 +21,12 @@ with KRAeTIMSClient(
     api_key="branch-credential",
     timeout=httpx.Timeout(connect=2, read=20, write=5, pool=2),
 ) as client:
-    result = client.get_sale_status_typed(123)
+    result = client.get_sale_status_typed(purchase_id=123)
     print(result.status, result.response_metadata.request_id)
 ```
 
 `submit_sale_typed(invoice, idempotency_key=...)` returns `SaleResult`;
-`get_sale_status_typed(id)` returns `SaleStatusResult`. Both preserve unknown
+`get_sale_status_typed(purchase_id)` returns `SaleStatusResult`. Both preserve unknown
 extension fields and expose `response_metadata` with HTTP status, request ID,
 environment and the unchanged Retry-After header. Existing dictionary methods
 return a dict subclass with identical JSON keys and equality behavior; response

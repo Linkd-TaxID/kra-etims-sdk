@@ -27,6 +27,8 @@ Python 3.10 or later. The import name is `kra_etims`. KRA `resultCd` reference:
 | `GavaConnectClient`: PIN lookup, TCC check | KRA developer credentials ([developer.go.ke](https://developer.go.ke)) |
 | `KRAeTIMSClient`: signing, credit notes, reports, stock | A TaxID API key |
 
+[Partner webhook onboarding](docs/partner-webhooks.md) covers branch delivery operations and legacy signature verification.
+
 ## Quickstart
 
 Request developer access on the TaxID landing page, open your private
@@ -202,7 +204,16 @@ or indefinite-retention guarantee. Different bytes under the same key raise
 itself (compact UTF-8 JSON), so the bytes for the same payload do not depend on
 the installed httpx version. Preserve the original invoice and
 reference instead of rebuilding them with a new date or identifier. If you omit
-`idempotency_key`, the SDK uses `"{tin}:{invcNo}"` and warns.
+`idempotency_key` with a direct branch key, the SDK uses `"{tin}:{invcNo}"` and warns.
+Delegated sales require an explicit key. See the [platform sessions guide](docs/authorised-operations.md)
+for scoped, refreshable branch clients.
+
+Store the `purchaseId` returned by TaxID and poll with
+`get_sale_status(purchase_id=...)` or `get_sale_status_typed(purchase_id=...)`.
+Positional calls still work. The older `invc_no=` keyword is deprecated.
+When you only have your own invoice reference, use
+`find_sale(client_reference=...)` on the original merchant's branch client.
+The SDK sends `SaleInvoice.invcNo` as that client reference.
 
 ```python
 try:
@@ -385,6 +396,7 @@ provisioning, durable initialization and retained original operations.
 [Retail operations](docs/retail-operations.md) and [stock recovery](docs/stock-recovery.md)
 cover original itemised corrections, explicit stock movements and local closure.
 [Withholding operations](docs/withholding-operations.md) adds versioned assessed
+The guide includes typed results for approvals, refund review and remittance batches.
 sandbox policies, separate approval, recorded deductions and supplied-evidence batching.
 Production withholding and automatic remittance remain gated; certificates remain
 supplied and unverified.

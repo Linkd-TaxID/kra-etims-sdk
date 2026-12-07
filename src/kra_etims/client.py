@@ -9,10 +9,12 @@ import threading
 import hashlib
 import time
 import warnings
+from collections.abc import Callable
 from typing import Any, Dict, List, Optional, TYPE_CHECKING, cast
 
 import httpx
 
+from .webhooks import WebhookInterface
 from ._base_client import _BaseKRAeTIMSClient
 from ._telemetry import inject_trace_context, span as _span
 from .exceptions import (
@@ -75,6 +77,11 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         return PrerequisiteInterface(self)
 
     @property
+    def webhooks(self) -> WebhookInterface:
+        """Manage delivery and signing for the authenticated branch."""
+        return WebhookInterface(self)
+
+    @property
     def withholding(self):
         """Accounting ledger and supplied remittance evidence; no KRA money movement."""
         from .withholding import WithholdingInterface
@@ -89,8 +96,10 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         *,
         timeout: float | httpx.Timeout | None = 30.0,
         http_client: Optional[httpx.Client] = None,
+        _branch_token: Callable[[], str] | None = None,
     ) -> None:
-        super().__init__(client_id, client_secret, api_key, base_url)
+        super().__init__(client_id, client_secret, api_key, base_url, managed_branch=_branch_token is not None)
+        self._branch_token = _branch_token
         # httpx.Client is thread-safe — one instance handles all concurrent threads.
         self._timeout = httpx.Timeout(timeout)
         self._owns_http = http_client is None
@@ -211,9 +220,13 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
             _attrs["idempotency_key.sha256"] = hashlib.sha256(idempotency_key.encode()).hexdigest()[:16]
 
         with _span("kra_etims.request", _attrs):
-            self._authenticate()
-            url     = self._build_url(path)
-            headers = self._build_auth_headers(idempotency_key)
+            branch_token = None
+            if self._branch_token is None:
+                self._authenticate()
+            else:
+                branch_token = self._branch_token()
+            url = self._build_url(path)
+            headers = self._build_auth_headers(idempotency_key, branch_token=branch_token)
             inject_trace_context(headers)
 
             content = self._encode_request_body(json, headers)
@@ -352,6 +365,8 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         Confirmed pre-signing prerequisite blocks can resume with this exact key
         and body after reconciliation. Uncertain signing requires status lookup.
         """
+        if self._delegated and (idempotency_key is None or not idempotency_key.strip()):
+            raise ValueError("Platform sales require an explicit idempotency_key")
         if idempotency_key is None:
             idempotency_key = f"{invoice.tin}:{invoice.invcNo}"
             warnings.warn(
@@ -379,10 +394,13 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         from .outcomes import SaleResult
         return SaleResult.from_result(self.submit_sale(invoice, idempotency_key=idempotency_key))
 
-    def get_sale_status_typed(self, invc_no: int) -> "SaleStatusResult":
+    def get_sale_status_typed(
+        self, purchase_id: int | None = None, *, invc_no: int | None = None
+    ) -> "SaleStatusResult":
         """Inspect the original sale without issuing another fiscal call."""
         from .outcomes import SaleStatusResult
-        return SaleStatusResult.from_result(self.get_sale_status(invc_no))
+        purchase_id = self._sale_purchase_id(purchase_id, invc_no)
+        return SaleStatusResult.from_result(self.get_sale_status(purchase_id))
 
     def lookup_customer(self, pin: str) -> Dict[str, Any]:
         """Read taxpayer information through this branch's protocol; does not register a customer."""
@@ -421,13 +439,15 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
             raise ValueError("Supply exactly one original sale lookup identity")
         return self._request("GET", "/v2/etims/sales/search?"+urlencode(selected))
 
-    def get_sale_status(self, invc_no: int) -> Dict[str, Any]:
+    def get_sale_status(
+        self, purchase_id: int | None = None, *, invc_no: int | None = None
+    ) -> Dict[str, Any]:
         """
         Poll the ground-truth outcome of a sale that returned 202 PENDING_SYNC
         from :meth:`submit_sale` (middleware Track C4).
 
-        ``invc_no`` is the ``purchaseId`` from the original :meth:`submit_sale`
-        response, not the KRA ``invcNo`` sequence number. Polling this method
+        Pass the TaxID ``purchaseId`` returned by :meth:`submit_sale`.
+        The older ``invc_no`` keyword is deprecated. Polling this method
         is the supported way to follow a sale: poll with exponential backoff
         and jitter (for example 2 s doubling to 60 s), and honour
         ``RateLimitError.retry_after_seconds`` on HTTP 429. A
@@ -442,7 +462,8 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         :raises KRAeTIMSError: HTTP 404 — no sale with this ``purchaseId`` for
             the authenticated tenant.
         """
-        return self._request("GET", f"/v2/etims/sales/{invc_no}/status")
+        purchase_id = self._sale_purchase_id(purchase_id, invc_no)
+        return self._request("GET", f"/v2/etims/sales/{purchase_id}/status")
 
     # ------------------------------------------------------------------
     # Category 7 — Credit Notes
@@ -611,6 +632,8 @@ class KRAeTIMSClient(_BaseKRAeTIMSClient):
         A duplicate response is an unresolved error until receipt evidence is
         obtained; it is not counted as completed success.
         """
+        if self._delegated:
+            raise ValueError("For platform sales, call submit_sale with each original idempotency_key")
         with _span("kra_etims.flush_offline_queue", {"queue.size": len(invoices)}):
             results = []
             for invoice in invoices:

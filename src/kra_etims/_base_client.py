@@ -13,6 +13,7 @@ Both transports use httpx:
 import json as _json
 import os
 import re
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Coroutine
 from typing import Any, Dict, NoReturn, Optional
@@ -145,6 +146,8 @@ class _BaseKRAeTIMSClient(ABC):
         client_secret: str = "",
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
+        *,
+        managed_branch: bool = False,
     ) -> None:
         self.client_id = client_id
         self._client_secret = client_secret
@@ -158,6 +161,8 @@ class _BaseKRAeTIMSClient(ABC):
         # transport; the server continues accepting X-API-Key for older SDKs.
         self._api_key: Optional[str] = api_key if api_key is not None else os.getenv("TAXID_API_KEY")
 
+        self._delegated = managed_branch or bool(self._api_key and self._api_key.startswith("txd_branch_"))
+
         # OAuth2 token state — written under subclass-specific lock.
         self._access_token: Optional[str] = None
         self._token_expiry: float = 0.0
@@ -167,11 +172,12 @@ class _BaseKRAeTIMSClient(ABC):
     # ------------------------------------------------------------------
 
     def __repr__(self) -> str:
+        auth_mode = "branch_session" if self._delegated else ("api_key" if self._api_key else "oauth2")
         return (
             f"{self.__class__.__name__}("
             f"client_id={self.client_id!r}, "
             f"base_url={self.base_url!r}, "
-            f"auth_mode={'api_key' if self._api_key else 'oauth2'}"
+            f"auth_mode={auth_mode}"
             f")"
         )
 
@@ -226,6 +232,21 @@ class _BaseKRAeTIMSClient(ABC):
     # Request construction helpers
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _sale_purchase_id(purchase_id: int | None, invc_no: int | None) -> int:
+        if invc_no is None:
+            if purchase_id is None:
+                raise TypeError("get_sale_status() requires purchase_id")
+            return purchase_id
+        if purchase_id is not None:
+            raise TypeError("Supply purchase_id or invc_no, not both")
+        warnings.warn(
+            "invc_no is deprecated; use purchase_id with the TaxID purchaseId",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return invc_no
+
     def _build_url(self, path: str) -> str:
         return f"{self.base_url}/{path.lstrip('/')}"
 
@@ -267,10 +288,11 @@ class _BaseKRAeTIMSClient(ABC):
         )
 
     def _build_auth_headers(
-        self, idempotency_key: Optional[str] = None
+        self, idempotency_key: Optional[str] = None, *, branch_token: str | None = None
     ) -> Dict[str, str]:
-        if self._api_key:
-            headers: Dict[str, str] = {"Authorization": f"Bearer {self._api_key}"}
+        token = branch_token if branch_token is not None else self._api_key
+        if token:
+            headers: Dict[str, str] = {"Authorization": f"Bearer {token}"}
         else:
             headers = {"Authorization": f"Bearer {self._access_token}"}
         if idempotency_key:
@@ -542,7 +564,7 @@ class _BaseKRAeTIMSClient(ABC):
         if resp.status_code in {204,205}:
             return {}
         try:
-            if resp.request.url.path.startswith("/v2/withholding/"):
+            if "/v2/withholding/" in resp.request.url.path:
                 from decimal import Decimal
                 response_data = resp.json(parse_float=Decimal)
             else:
