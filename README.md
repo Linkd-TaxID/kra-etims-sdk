@@ -426,6 +426,13 @@ Use [control-unit onboarding](docs/control-unit-onboarding.md) and
 [registration recovery](docs/control-unit-registration.md) for explicit VSCU/OSCU
 provisioning, durable initialization and retained original operations.
 
+TaxID operators can provision partner branches in batches using the middleware's
+feature-gated bulk onboarding API. Operators supply the registered device and
+worker assignment and give the platform its branch grant IDs. Platform applications
+continue to exchange a grant ID for a branch session, then use the SDK for device
+status and authorized operations. See the
+[TaxID operator onboarding runbook](https://github.com/Linkd-TaxID/taxID/blob/main/docs/ONBOARDING.md#bulk-platform-branch-onboarding).
+
 [Retail operations](docs/retail-operations.md) and [stock recovery](docs/stock-recovery.md)
 cover original itemised corrections, explicit stock movements and local closure.
 [Withholding operations](docs/withholding-operations.md) adds versioned assessed
