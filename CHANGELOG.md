@@ -10,6 +10,10 @@ All notable changes to kra-etims-sdk are documented here.
   and `Retry-After` metadata. Delegated sales require an explicit idempotency key.
 
 ### Added
+- Verify timestamped v1 signatures on inbound platform and branch webhooks
+  with `verify_webhook_request`. The verifier checks the original bytes and
+  timestamp, supports requiring v1, and exposes the authenticated event ID
+  for sync and async deduplication lookups.
 - Verify legacy TaxID webhook signatures and manage branch test deliveries,
   delivery history, failed-delivery retry and one-time signing secrets from
   sync and async clients.

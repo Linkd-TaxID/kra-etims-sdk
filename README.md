@@ -27,7 +27,7 @@ Python 3.10 or later. The import name is `kra_etims`. KRA `resultCd` reference:
 | `GavaConnectClient`: PIN lookup, TCC check | KRA developer credentials ([developer.go.ke](https://developer.go.ke)) |
 | `KRAeTIMSClient`: signing, credit notes, reports, stock | A TaxID API key |
 
-[Partner webhook onboarding](docs/partner-webhooks.md) covers branch delivery operations and legacy signature verification.
+[Partner webhook onboarding](docs/partner-webhooks.md) covers delivery operations and signature verification.
 
 ## Quickstart
 
@@ -227,36 +227,39 @@ except TIaaSAmbiguousStateError:
 
 ### Verifying receipt callbacks
 
-TaxID deployments with timestamped signatures enabled send
-`X-TaxID-Signature: v1=<lowercase hex>`, `X-TaxID-Timestamp` (Unix seconds)
-and `X-TaxID-Event-Id` (UUID). Decode the 32-byte signing key from the Base64
-secret. Compute HMAC-SHA256 over the ASCII timestamp, a dot, the ASCII event
-ID, a dot, and the exact raw body bytes. Compare the prefixed signature in
-constant time and require the timestamp to be within 300 seconds of the
-receiver clock in either direction.
+Pass the original HTTP body bytes, headers and branch signing secret to the
+SDK before decoding the JSON.
 
-After verification, record the authenticated event ID atomically with the
-processing result. Return 2xx for an event you already handled. Retain the
-record for the full period in which you accept manual retries. The event ID
-stays the same on retries and each POST gets a new signing timestamp.
+```python
+from kra_etims.webhooks import verify_webhook_request
 
-Branch callbacks retain `X-TIaaS-Signature` during the migration. Its value
-is `sha256=` followed by the lowercase hex HMAC of the exact body. Require
-v1 once your deployment enables it, and reject any invalid v1 signature even
-if the legacy signature matches.
+receipt = verify_webhook_request(raw_body, headers, branch_signing_secret)
+```
+
+The verifier accepts legacy branch callbacks during migration and requires
+valid v1 verification whenever the signature or timestamp header for v1 is
+present. The default v1 timestamp tolerance is 300 seconds in either
+direction. Set `require_v1=True` once v1 is enabled on the branch.
 
 For platform callbacks, have a TaxID operator configure your public HTTPS
 destination. With the platform credential, call
 `POST /v2/platform/webhooks/signing-secret` without an idempotency key. The
 response returns the Base64 `secret` once. GET on the same route returns
-subscription metadata. A repeat POST rotates the secret immediately. Verify
-v1 using that platform secret and route authenticated events by `tin` and
-`bhfId`. Delivery covers active branch grants from the subscription start.
-Confirm configuration with a new sandbox receipt event before using it live.
+subscription metadata. A repeat POST rotates the secret immediately.
 
-Use the [JSON signing vectors](tests/fixtures/webhook-signatures.json) in
-receiver tests. Each vector includes the Base64 secret, Base64-encoded
-raw body and expected headers. Set the test clock from the vector timestamp.
+```python
+receipt = verify_webhook_request(raw_body, headers, platform_signing_secret, require_v1=True)
+```
+
+Handle `WebhookVerificationError` from `kra_etims.exceptions` as an
+authentication failure. Route verified platform events by `tin` and `bhfId`
+from the authenticated payload. Delivery covers active branch grants from the
+subscription start. Confirm configuration with a new sandbox receipt event.
+
+Use `receipt.event_id` to record a v1 event atomically with its processing
+result. The same verifier runs in sync and async handlers. The
+[partner webhook guide](docs/partner-webhooks.md#handling-retries) shows
+how to use the deduplication hooks.
 
 ## Credit notes
 
