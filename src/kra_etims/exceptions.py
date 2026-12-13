@@ -125,6 +125,10 @@ class KRAeTIMSAuthError(KRAeTIMSError):
     """
 
 
+class WebhookVerificationError(KRAeTIMSAuthError):
+    """An inbound TaxID callback could not be authenticated locally."""
+
+
 class KRAAuthorizationError(KRAeTIMSError):
     """
     Authorization denied (HTTP 403) — the credential is valid but lacks
