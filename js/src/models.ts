@@ -211,10 +211,15 @@ export interface StockMasterRequest {
 // ---- Responses ------------------------------------------------------------
 
 export interface SaleResult {
+  /** TaxID purchase id; also the VSCU invcNo. Use it for status lookups. */
   purchaseId: number
   status: FiscalStatus
   clientReference?: string | null
   requestId?: string | null
+  /** Transaction classification, for example `SALE`. */
+  type?: string | null
+  /** Resolved supplier taxpayer name. */
+  supplier?: string | null
   cuInvoiceNumber?: string | null
   sdcId?: string | null
   receiptSignature?: string | null
@@ -243,6 +248,8 @@ export interface CreditNoteResult {
   receiptSignature?: string | null
   kraQrPayload?: string | null
   vscuTimestamp?: string | null
+  /** CU invoice number of the original receipt. */
+  originalRcptNo?: string | null
   [extension: string]: unknown
 }
 
@@ -254,7 +261,14 @@ export interface StockOperationResult {
   payloadSha256: string
   totAmt: number | string
   totTaxAmt: number | string
+  /** Always false: device acknowledgement is not KRA acknowledgement. */
   kraAcknowledged?: boolean
+  syncedAt?: unknown
+  tin?: string
+  bhfId?: string
+  observations?: Record<string, unknown>[] | null
+  originalBusiness?: unknown
+  transport?: unknown
   [extension: string]: unknown
 }
 
@@ -299,6 +313,142 @@ export interface DailyReport {
 }
 
 export type JsonObject = Record<string, unknown>
+
+/** Spring page envelope used by list routes. */
+export interface Page<T> {
+  content: T[]
+  totalElements?: number
+  totalPages?: number
+  number?: number
+  size?: number
+  [extension: string]: unknown
+}
+
+export interface Item {
+  id?: number
+  sku?: string
+  /** Server-generated fiscal item code. */
+  itemCd?: string
+  itemClsCd?: string
+  itemNm?: string
+  taxTyCd?: TaxBand
+  pkgUnitCd?: string | null
+  qtyUnitCd?: string | null
+  bcd?: string | null
+  useYn?: 'Y' | 'N'
+  vscuRegistered?: boolean
+  registered?: boolean
+  registeredAt?: string | null
+  [extension: string]: unknown
+}
+
+export interface Code {
+  code: string
+  name: string
+}
+
+export interface Commodity {
+  code: string
+  name: string
+  taxBand?: string | null
+  majorTarget?: string | null
+  refreshedAt?: string | null
+  source?: string
+}
+
+export interface Customer {
+  pin: string
+  name: string
+  customerNumber?: string | null
+  registered?: boolean
+  vscuRegistered?: boolean
+  [extension: string]: unknown
+}
+
+export interface CustomerLookup {
+  pin: string
+  status: 'FOUND' | 'NOT_FOUND' | 'UNVERIFIED'
+  name?: string
+  taxpayerStatus?: string
+  protocol?: 'OSCU' | 'VSCU'
+  branchRegistrationConfirmed?: boolean
+  [extension: string]: unknown
+}
+
+export interface DeviceStatus {
+  deviceId?: number
+  tin?: string
+  bhfId?: string
+  dvcSrlNo?: string
+  status?: string
+  handshakeComplete?: boolean
+  [extension: string]: unknown
+}
+
+export interface DeviceHealth {
+  status: 'AVAILABLE' | 'UNAVAILABLE'
+  scope?: string
+  [extension: string]: unknown
+}
+
+export interface WebhookDelivery {
+  id: number
+  eventType: string
+  status: string
+  attemptCount: number
+  payloadSha256: string
+  lastError?: string | null
+  parentDeliveryId?: number | null
+  createdAt: string
+  completedAt?: string | null
+  [extension: string]: unknown
+}
+
+export interface WebhookDeliveryPage {
+  content: WebhookDelivery[]
+  number: number
+  size: number
+  totalElements: number
+  totalPages: number
+}
+
+export interface WebhookSigningSecretStatus {
+  configured: boolean
+  createdAt?: string | null
+  rotatedAt?: string | null
+}
+
+export interface WebhookSigningSecret {
+  /** Standard Base64 of 32 bytes. Returned once: store it in a secret manager. */
+  secret: string
+  algorithm: string
+  signatureHeader: string
+  createdAt: string
+  rotatedAt?: string | null
+}
+
+export interface RequestDiagnostics {
+  requestId: string
+  method?: string
+  path?: string
+  responseStatus?: number
+  durationMs?: number
+  createdAt?: string
+  platformClientId?: number
+  platformGrantId?: number
+  capabilityId?: number
+  [extension: string]: unknown
+}
+
+/** Platform branch-session scopes accepted by TaxID. */
+export type Scope =
+  | 'diagnostics:read' | 'withholding:approve' | 'withholding:read' | 'withholding:write'
+  | 'sale:create' | 'sale:read' | 'credit-note:create' | 'reports:read' | 'reports:write'
+  | 'items:read' | 'items:write' | 'webhooks:read' | 'webhooks:write' | 'reference:read'
+  | 'stock:write' | 'customers:write' | 'device:read' | 'device:initialize'
+
+/** Caller correlation key rules enforced by TaxID (sale and credit note). */
+export const CLIENT_REFERENCE_PATTERN = /^[A-Za-z0-9._:/-]{1,100}$/
 
 /** Fields that must be non-blank before a `SIGNED` result counts as signed. */
 export const SIGNED_EVIDENCE_FIELDS = ['cuInvoiceNumber', 'sdcId', 'receiptSignature'] as const

@@ -58,6 +58,8 @@ export class TaxIDError extends Error {
 
   /** A failed mutation that must be reconciled against the original before any replay. */
   requiresReconciliation = false
+  /** Control-unit error code from a VSCU problem-details body (`vscu_code`). */
+  vscuCode: string | null = null
 }
 
 /** 401 — missing or inactive credential. */
@@ -80,6 +82,11 @@ export class RateLimitError extends TaxIDError { override name = 'RateLimitError
 export class ServiceUnavailableError extends TaxIDError { override name = 'ServiceUnavailableError' }
 /** 503 `WORKER_STOPPING` — refused before dispatch; retryable. */
 export class WorkerStoppingError extends ServiceUnavailableError { override name = 'WorkerStoppingError' }
+/**
+ * 503 `SALES_NOT_ACCEPTED` — this process takes no sales; nothing was stored or sent.
+ * Not ambiguous. Retrying the same URL will not help: point baseUrl at the API origin.
+ */
+export class SalesNotAcceptedError extends ServiceUnavailableError { override name = 'SalesNotAcceptedError' }
 /** 503 `KRA_CONNECTIVITY_TIMEOUT` — the 24-hour VSCU offline ceiling was reached. */
 export class KRAConnectivityTimeoutError extends TaxIDError { override name = 'KRAConnectivityTimeoutError' }
 /** 503 with `oscu_code` — transient OSCU failure. Ambiguous on a mutation. */
@@ -114,6 +121,11 @@ export class IdempotentOutcomeUnresolvedError extends ConflictError {
   }
 }
 
+/** {@link IdempotentOutcomeUnresolvedError} on a credit-note route. */
+export class CreditNoteOutcomeUnresolvedError extends IdempotentOutcomeUnresolvedError {
+  override name = 'CreditNoteOutcomeUnresolvedError'
+}
+
 export class CreditNoteConflictError extends ConflictError {
   override name = 'CreditNoteConflictError'
   existingCreditNoteId: number | null = null
@@ -127,6 +139,16 @@ export class CreditNoteExceedsOriginalError extends TaxIDError {
   alreadyReversed: string | null = null
   originalItemSeq: number | null = null
   remainingQuantity: string | null = null
+}
+
+/**
+ * 422 from a stock route whose body is the operation result with status `REJECTED`:
+ * the control unit verifiably rejected it. Not ambiguous; correct and submit anew.
+ */
+export class StockRejectedError extends TaxIDError {
+  override name = 'StockRejectedError'
+  /** The rejected operation as the server recorded it. */
+  result: Record<string, unknown> | null = null
 }
 
 export class ZReportAlreadyIssuedError extends ConflictError {

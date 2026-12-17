@@ -1,5 +1,6 @@
 import { TaxIDClient, type TaxIDClientOptions } from './client.js'
 import { AuthenticationError, TaxIDError } from './errors.js'
+import type { Scope } from './models.js'
 
 export type Environment = 'SANDBOX' | 'PRODUCTION'
 
@@ -15,10 +16,15 @@ export interface BranchSession {
 export interface SessionRequest {
   grantId: number
   environment: Environment
-  /** Explicit, non-empty, e.g. new Set(['sale:create']). */
-  scopes: ReadonlySet<string>
+  /**
+   * Explicit, non-empty, e.g. new Set(['sale:create']). TaxID would default an omitted list
+   * to every scope on the grant; the SDK always asks for the least it needs.
+   * Unknown strings are allowed so newer TaxID scopes need no SDK release.
+   */
+  scopes: ReadonlySet<Scope | (string & {})>
 }
 
+// TaxID accepts 60 to platform.capability.max-ttl-seconds (default 900).
 const TTL_SECONDS = 900
 const REFRESH_MARGIN_MS = 30_000
 

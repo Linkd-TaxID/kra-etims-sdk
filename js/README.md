@@ -125,12 +125,17 @@ The client never retries on its own and never puts the API key in errors or JSON
 | `getSaleOriginal(purchaseId)` | `GET /v2/etims/sales/{id}/original` |
 | `issueCreditNote(purchaseId, { clientReference \| idempotencyKey, reasonCode, returnLines })` | `POST /v2/etims/sale/{id}/credit-note` |
 | `registerItem(item)`, `bulkImportItems(csv)` | `POST /v2/etims/items`, `/items/bulk-import` |
+| `listItems({ page, size })`, `deactivateItem(sku)` | `GET /v2/etims/items`, `DELETE /items/{sku}` |
+| `taxBands()`, `paymentTypes()`, `searchCommodityCodes({ q, page, size })` | `/v2/etims/reference/*` |
+| `webhooks.test()`, `.deliveries()`, `.retry(id)`, `.signingSecretStatus()`, `.issueSigningSecret()` | `/v2/etims/webhooks/*` |
+| `requestDiagnostics(requestId)` | `GET /v2/etims/diagnostics/requests/{id}` |
 | `lookupCustomer(pin)`, `registerCustomer({ pin, name })` | `/v2/etims/customers` |
 | `deviceStatus()`, `deviceHealth()`, `capabilities()`, `deviceMonitoring()`, `metadata(kind, since)` | `/v2/etims/device/*` |
-| `initializeBranch()`, `initializeDeviceHandshake()` | `/v2/etims/init`, `/init-handshake` |
+| `initializeBranch()` | `POST /v2/etims/init` |
+| `initializeDeviceHandshake()` | `GET /v2/etims/init-handshake` (operator keys only; not in the public contract) |
 | `submitStockAdjustment(adj, { idempotencyKey })`, `inspectStockOperation(key)` | `/v2/etims/stock/adjustment`, `/stock/operations/{key}` |
 | `submitStockMaster(req, { idempotencyKey })`, `inspectStockMaster(key)` | `/v2/etims/stock/master` |
-| `getXReport(date)`, `getZReport(date)` | `/v2/reports/daily-x`, `/daily-z` |
+| `getXReport(date?)`, `getZReport(date?)` | `/v2/reports/daily-x`, `/daily-z` (date defaults to today on the server) |
 | `request(method, path, options)` | any other route, same error handling |
 
 ### Platforms with many merchants
@@ -146,16 +151,41 @@ await branch.submitSale(invoice, { idempotencyKey })
 The platform secret only mints and revokes capabilities; fiscal calls use the
 short-lived branch capability (cached while more than 30 s remain).
 
+### Receiving webhooks
+
+Verification lives in a separate entry point so browser bundles never load `node:crypto`.
+Pass the raw request bytes, read before any JSON parsing:
+
+```ts
+import { verifyWebhookRequest, WebhookVerificationError } from 'taxid-etims/webhooks'
+
+app.post('/taxid/webhooks', express.raw({ type: 'application/json' }), async (req, res) => {
+  try {
+    const { eventId } = verifyWebhookRequest(req.body, req.headers, process.env.TAXID_WEBHOOK_SECRET!, { requireV1: true })
+    if (eventId && (await alreadyHandled(eventId))) return res.sendStatus(200)
+    // handle JSON.parse(req.body) ...
+    res.sendStatus(200)
+  } catch (e) {
+    if (e instanceof WebhookVerificationError) return res.sendStatus(401)
+    throw e
+  }
+})
+```
+
+`v1` signatures cover `timestamp.eventId.body` and are rejected outside 300 s. Use
+`requireV1: true` once v1 is enabled for the receiver; without it, a delivery with
+only the legacy `X-TIaaS-Signature` header is accepted. The verifier is tested against
+TaxID's own signature vectors.
+
 ## Not in this package yet
 
-Withholding, operator/admin routes, the supplier gateway (fiscal submission is not
-available yet), receipt webhook verification (signature scheme not published), the
-offline queue and CLI. Use the Python SDK for those.
+Withholding, other operator/admin routes, the supplier gateway (fiscal submission is
+not available yet), the offline queue and CLI. Use the Python SDK for those.
 
 ## OpenAPI
 
 The routes above are described in [`../openapi/taxid-v2.yaml`](../openapi/taxid-v2.yaml),
-a draft derived from the SDKs. `tests/contract.test.ts` validates every request this
+a draft checked by hand against the TaxID backend source. `tests/contract.test.ts` validates every request this
 package sends against it, so the two cannot drift silently.
 
 ## Development

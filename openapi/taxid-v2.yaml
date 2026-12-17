@@ -1,66 +1,90 @@
 openapi: 3.1.0
 info:
   title: TaxID eTIMS API
-  version: 2.0.0-draft.1
+  version: 2.0.0-draft.2
   summary: Fiscal receipt infrastructure for KRA eTIMS (OSCU/VSCU), embedded in POS, ERP and accounting software.
   description: |
     Integrator-facing surface of the TaxID `/v2` API: sales, credit notes, items,
-    customers, branch device state, stock, daily reports and platform branch sessions.
+    customers, KRA reference data, branch device state, stock, daily reports,
+    branch webhooks and platform branch sessions.
 
-    **Status: draft, derived from the Python SDK (`taxid-etims` 0.8.3), not generated
-    from the server.** Request bodies, routes, headers and status handling mirror what
-    the SDK sends and parses. Response objects that the SDK passes through without
-    validating are left open (`additionalProperties: true`). Verify against the TaxID
-    backend before publishing as authoritative.
+    **Status: draft, verified against the TaxID backend source** (Linkd-TaxID/taxID at
+    `39e7abd`, 13 Dec 2026): controllers, request/response records and the error
+    handler. The backend publishes its own generated contract at `GET /v3/api-docs`;
+    where they differ, that document and the server win. Response objects that the
+    backend returns as untyped maps are left open (`additionalProperties: true`) with
+    the fields it currently sets.
 
-    Current invited access simulates receipt workflows; it issues no fiscal invoices
-    and makes no KRA submissions. `SIGNED` from the simulator is not KRA acceptance.
+    Current invited access simulates receipt workflows (`X-TaxID-Environment:
+    SIMULATED`); it issues no fiscal invoices and makes no KRA submissions. `SIGNED`
+    means TaxID durably holds a control-unit receipt, not that KRA's central server
+    has it.
 
-    Out of scope for this draft: operator routes (`/v2/admin/*`), withholding
-    (`/v2/withholding/*`), supplier gateway (`/v2/gateway/*`, fiscal submission
-    unavailable) and the removed legacy routes (`/v2/etims/reverse`,
-    `/v2/etims/stock`, `/v2/etims/stock/batch`, `/v2/etims/compliance/{pin}`).
+    Out of scope here: operator routes (`/v2/admin/*`), withholding
+    (`/v2/withholding/*`), the supplier gateway (`/v2/gateway/*`), platform webhook
+    administration, preview and sandbox tooling, legacy `/api/v1/*` routes, and routes
+    the backend keeps out of its published contract (`GET /v2/etims/init-handshake`,
+    `POST /v2/etims/items/commodity-refresh`).
+
+    ## Authentication
+    `Authorization: Bearer <opaque TaxID credential>`: a branch API key or a branch
+    session `accessToken`. `X-API-Key` is a deprecated alternative; never send both
+    (`400 AUTH_CREDENTIAL_CONFLICT`). Keys are environment-scoped; a key used against
+    the wrong environment gets `403 ENVIRONMENT_MISMATCH`.
 
     ## Retry safety
-    Fiscal mutations (sale, credit note, stock) carry an `Idempotency-Key`. The server
-    hashes the route and the exact request body bytes, so a retry must resend the same
-    key **and byte-identical body**. A 500/502/504, a 503 on a mutation, a read or write
-    timeout, or a malformed 2xx body leaves the outcome unknown: inspect the original
-    (`GET /v2/etims/sales/search?operationKey=...` or the status route) before any
-    replay, and never resubmit under a new key.
+    Fiscal mutations (sale, credit note, stock) carry an `Idempotency-Key` of 1 to 200
+    characters without control characters. The server hashes method, path, query
+    string and the exact body bytes, so a retry must resend the same key and a
+    byte-identical body (otherwise `422 IDEMPOTENCY_KEY_REUSED`). A matching retry
+    replays the original status and body. Keys are refused on GET and on multipart
+    requests (`400`). A timeout, a 500/502/504, an unrecognised 503 on a mutation or a
+    malformed 2xx body leaves the outcome unknown: look the original up
+    (`GET /v2/etims/sales/search?operationKey=...`) and never resubmit under a new key.
+    `OUTCOME_UNKNOWN` and `RECONCILIATION_REQUIRED` must not be resubmitted.
 
-    ## KRA result codes
-    Some 200 bodies carry a KRA `resultCd`. `0`, `00`, `000`, `0000` and `001` (empty
-    list) are success; any other code is an application error. Reference:
-    https://docs.taxid.co.ke
+    ## Errors
+    Most errors are `{"status":"ERROR","code":"<CODE>","message":"..."}` plus
+    code-specific fields. Control-unit signing failures are RFC 9457 problem details
+    with `vscu_code` or `oscu_code` and `transient`. KRA application errors can also
+    arrive as a `resultCd` in a 200 body: `0`, `00`, `000`, `0000` and `001` (empty
+    list) are success. Reference: https://docs.taxid.co.ke
   license:
     name: MIT
     identifier: MIT
   contact:
     name: TaxID
+    email: support@taxid.co.ke
     url: https://taxid.co.ke
 servers:
   - url: https://api.taxid.co.ke
-    description: Default origin. Invited workspaces may assign a different API origin.
+    description: Hosted sandbox. Invited workspaces may be assigned a different origin.
 security:
   - bearerAuth: []
+  - apiKeyAuth: []
 tags:
   - name: Sales
     description: Sign sales and follow their outcome.
   - name: Credit notes
     description: Return quantities from a signed sale.
   - name: Items
-    description: Register catalogue items.
+    description: Register and manage catalogue items.
   - name: Customers
     description: Look up and register buyers.
+  - name: Reference
+    description: KRA tax bands, payment types and commodity codes.
   - name: Device
-    description: Branch control-unit state and KRA reference data.
+    description: Branch control-unit state and KRA reference data sync.
   - name: Stock
     description: Stock movements and absolute remaining quantity.
   - name: Reports
     description: Daily X and Z totals.
+  - name: Webhooks
+    description: Branch receipt webhooks, delivery history and signing secret.
   - name: Platform
     description: Scoped branch capabilities for multi-merchant platforms.
+  - name: Diagnostics
+    description: Safe request metadata for support.
 
 paths:
   /v2/etims/sale:
@@ -69,11 +93,12 @@ paths:
       operationId: submitSale
       summary: Submit a sale for signing
       description: |
-        Flat sale contract; TaxID builds the KRA `TrnsSalesSaveWrReq` server-side.
-        Send either `taxBand` (single band, no discounts, no classification) or `items`
-        (mixed band, discounted or classified; every line then needs `itemClsCd`).
-        A 202 `PENDING_SYNC` is accepted, not signed: follow it with
-        `GET /v2/etims/sales/{purchaseId}/status`.
+        `supplierPin` must equal the authenticated branch's PIN (`403` otherwise).
+        Send `taxBand` for a single-band receipt, or `items` for mixed-band, discounted
+        or classified lines; every item needs `itemClsCd`. `taxBand` and `taxAmount`
+        are optional on the wire but needed for complete Z-report band totals.
+        A 202 `PENDING_SYNC` was deferred before dispatch: follow it with the status
+        route.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -83,7 +108,7 @@ paths:
             schema: { $ref: '#/components/schemas/SaleRequest' }
       responses:
         '200':
-          description: Sale outcome.
+          description: Outcome (SIGNED, or an unresolved state that must not be resubmitted).
           headers:
             X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
             X-TaxID-Environment: { $ref: '#/components/headers/X-TaxID-Environment' }
@@ -91,7 +116,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SaleResult' }
         '202':
-          description: Accepted for signing (`PENDING_SYNC`); poll the status route.
+          description: PENDING_SYNC, deferred before dispatch; poll the status route.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SaleResult' }
@@ -99,6 +124,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
         '422': { $ref: '#/components/responses/Unprocessable' }
         '425': { $ref: '#/components/responses/InFlight' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -111,10 +137,11 @@ paths:
       operationId: getSaleStatus
       summary: Read the current outcome of a sale
       description: |
-        `purchaseId` is TaxID's identifier from the submit response, not the KRA
-        invoice sequence. Poll with exponential backoff and jitter (for example 2 s
-        doubling to 60 s) and honour `Retry-After` on 429. `RECONCILIATION_REQUIRED`
-        can still become `SIGNED` under the same `purchaseId`: never resubmit it.
+        Authoritative poll; works whether or not webhooks are delivered. Poll with
+        exponential backoff and jitter and honour `Retry-After`.
+        `RECONCILIATION_REQUIRED` can still become `SIGNED` under the same `purchaseId`
+        (diagnostics `EVIDENCE_PENDING`). A `failureReason` starting `Not sent: dispatch
+        refused before reaching the control unit` means it was never sent.
       parameters:
         - $ref: '#/components/parameters/PurchaseId'
       responses:
@@ -126,19 +153,18 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/Unavailable' }
 
   /v2/etims/sales/search:
     get:
       tags: [Sales]
       operationId: findSale
       summary: Find an original sale after a timeout
-      description: Supply exactly one lookup identity. Inspection only; never submits.
+      description: Supply exactly one identity (`400 INVALID_REQUEST` otherwise). Inspection only.
       parameters:
+        - { name: transactionId, in: query, description: The purchaseId., schema: { type: integer, format: int64 } }
+        - { name: requestId, in: query, schema: { type: string } }
         - { name: clientReference, in: query, schema: { type: string } }
         - { name: operationKey, in: query, description: The original Idempotency-Key., schema: { type: string } }
-        - { name: requestId, in: query, schema: { type: string } }
-        - { name: transactionId, in: query, schema: { type: string } }
       responses:
         '200':
           description: The original sale.
@@ -157,7 +183,7 @@ paths:
         - $ref: '#/components/parameters/PurchaseId'
       responses:
         '200':
-          description: Original payload and safe protocol identity; no fiscal status.
+          description: Original payload and protocol transport; no fiscal status.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SaleOriginalResult' }
@@ -169,9 +195,9 @@ paths:
       operationId: issueCreditNote
       summary: Return original quantities
       description: |
-        Requires a stable `clientReference` or `Idempotency-Key`. Omitted selections
-        reverse the remaining original quantities. Prices, discounts and tax are derived
-        by the server from the original sale.
+        Requires a stable `clientReference` or `Idempotency-Key`. `returnLines` select
+        original lines by `originalItemSeq`; omitted, the remaining quantities are
+        reversed. Prices, discounts and tax derive from the original sale.
       parameters:
         - $ref: '#/components/parameters/PurchaseId'
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -181,23 +207,28 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/CreditNoteRequest' }
       responses:
-        '200':
-          description: Credit note outcome.
+        '201':
+          description: Credit note signed and persisted.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CreditNoteResult' }
         '202':
-          description: Accepted; not yet signed.
+          description: Queued for offline replay; not yet signed.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CreditNoteResult' }
+        '404':
+          description: Original receipt not found or not SIGNED for this branch (`ORIGINAL_RECEIPT_NOT_FOUND`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: A credit note already exists for this identity, or an earlier claim is unresolved.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CreditNoteConflict' }
         '422':
-          description: Return exceeds the original amount or quantity.
+          description: Over-return (`CREDIT_NOTE_EXCEEDS_ORIGINAL`, `CREDIT_NOTE_QUANTITY_EXCEEDS_ORIGINAL`) or terminal rejection.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CreditNoteExceeds' }
@@ -205,13 +236,27 @@ paths:
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /v2/etims/items:
+    get:
+      tags: [Items]
+      operationId: listItems
+      summary: List the branch's registered items
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, default: 20 } }
+      responses:
+        '200':
+          description: A page of items (Spring page envelope).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ItemPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
     post:
       tags: [Items]
       operationId: registerItem
       summary: Register a catalogue item
       description: |
         `sku` is your product identifier; TaxID derives the fiscal `itemCd`. An unknown
-        registration outcome requires reviewing the original operation: do not replace
+        registration outcome requires reviewing the original operation; do not replace
         the SKU.
       requestBody:
         required: true
@@ -220,19 +265,30 @@ paths:
             schema: { $ref: '#/components/schemas/ItemRegistration' }
       responses:
         '200':
-          description: Registration result.
+          description: Registered item.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ItemRegistrationResult' }
+              schema: { $ref: '#/components/schemas/Item' }
         '400': { $ref: '#/components/responses/BadRequest' }
-        '503': { $ref: '#/components/responses/Unavailable' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /v2/etims/items/{sku}:
+    delete:
+      tags: [Items]
+      operationId: deactivateItem
+      summary: Deactivate an item (useYn=N)
+      parameters:
+        - { name: sku, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/OpenObject' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /v2/etims/items/bulk-import:
     post:
       tags: [Items]
       operationId: bulkImportItems
       summary: Register a catalogue from CSV
-      description: Rows are registered independently. 207 means some rows failed; check `failed`.
+      description: Rows are registered independently. Send no Idempotency-Key (keyed multipart is refused).
       requestBody:
         required: true
         content:
@@ -249,11 +305,15 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BulkImportResult' }
         '207':
-          description: Some rows failed.
+          description: Some rows failed; see the per-row results.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/BulkImportResult' }
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          description: Structural problem (`INVALID_BULK_IMPORT`); no rows processed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /v2/etims/customers/lookup:
     get:
@@ -268,11 +328,11 @@ paths:
           schema: { $ref: '#/components/schemas/KraPin' }
       responses:
         '200':
-          description: Taxpayer information as returned by the control unit.
+          description: Lookup result.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/OpenObject' }
-        '404': { $ref: '#/components/responses/NotFound' }
+              schema: { $ref: '#/components/schemas/CustomerLookup' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /v2/etims/customers:
     post:
@@ -286,11 +346,52 @@ paths:
             schema: { $ref: '#/components/schemas/CustomerRegistration' }
       responses:
         '200':
-          description: Registration result.
+          description: Registered customer.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/OpenObject' }
+              schema: { $ref: '#/components/schemas/Customer' }
         '400': { $ref: '#/components/responses/BadRequest' }
+
+  /v2/etims/reference/tax-bands:
+    get:
+      tags: [Reference]
+      operationId: listTaxBands
+      summary: KRA tax band codes
+      responses:
+        '200':
+          description: Codes A to E with names.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Code' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/reference/payment-types:
+    get:
+      tags: [Reference]
+      operationId: listPaymentTypes
+      summary: KRA payment type codes
+      responses:
+        '200':
+          description: Codes 01 to 07 with names.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Code' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/reference/commodity-codes:
+    get:
+      tags: [Reference]
+      operationId: searchCommodityCodes
+      summary: Search the cached KRA item classification codes
+      parameters:
+        - { name: q, in: query, description: Code or name fragment., schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, default: 50 } }
+      responses:
+        '200':
+          description: A page of commodity codes (Spring page envelope).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommodityPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /v2/etims/device:
     get:
@@ -298,17 +399,29 @@ paths:
       operationId: getDeviceStatus
       summary: Read the branch's onboarding checkpoint
       responses:
-        '200': { $ref: '#/components/responses/OpenObject' }
+        '200':
+          description: Device checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceStatus' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /v2/etims/device/health:
     get:
       tags: [Device]
       operationId: getDeviceHealth
       summary: Read-only protocol probe for this branch
-      description: Does not prove central KRA synchronisation.
+      description: Does not prove central KRA synchronisation. 503 carries the same shape with `UNAVAILABLE`.
       responses:
-        '200': { $ref: '#/components/responses/OpenObject' }
-        '503': { $ref: '#/components/responses/Unavailable' }
+        '200':
+          description: Available.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceHealth' }
+        '503':
+          description: Unavailable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceHealth' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /v2/etims/device/capabilities:
     get:
@@ -339,33 +452,24 @@ paths:
           schema: { type: string, enum: [CODES, CLASSIFICATIONS, NOTICES] }
         - name: since
           in: query
-          required: true
-          schema: { $ref: '#/components/schemas/Timestamp14' }
+          schema: { $ref: '#/components/schemas/Timestamp14', default: '20000101000000' }
       responses:
-        '200': { $ref: '#/components/responses/OpenObject' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The stored adapter response (KRA JSON).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenObject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
   /v2/etims/init:
     post:
       tags: [Device]
       operationId: initializeBranch
       summary: Initialise this credential's stored branch identity
-      description: Inspect uncertain states (`OUTCOME_UNKNOWN`, `KEY_REQUIRED`) without replay.
+      description: 200 when the handshake is complete, 202 otherwise. Inspect uncertain states without replay.
       responses:
         '200': { $ref: '#/components/responses/OpenObject' }
         '202': { $ref: '#/components/responses/OpenObject' }
         '503': { $ref: '#/components/responses/Unavailable' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-  /v2/etims/init-handshake:
-    get:
-      tags: [Device]
-      operationId: initializeDeviceHandshake
-      summary: Initialise the branch through its VSCU/OSCU selection
-      description: |
-        `READY` confirms the persisted checkpoint. `OUTCOME_UNKNOWN` or `KEY_REQUIRED`
-        require recovery; do not automatically resend. No communication key is returned.
-      responses:
-        '200': { $ref: '#/components/responses/OpenObject' }
-        '202': { $ref: '#/components/responses/OpenObject' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   /v2/etims/stock/adjustment:
@@ -373,7 +477,10 @@ paths:
       tags: [Stock]
       operationId: submitStockAdjustment
       summary: Submit a stock movement
-      description: The server assigns `sarNo` and computes totals; do not send them.
+      description: |
+        The server assigns `sarNo` and computes totals. 201 = acknowledged
+        (`SYNCED`); 202 = failure recorded, non-application unproven
+        (`OUTCOME_UNKNOWN`); 422 with a result body = verified rejection (`REJECTED`).
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -382,12 +489,25 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/StockAdjustmentRequest' }
       responses:
-        '200':
-          description: Stock outcome.
+        '201':
+          description: Acknowledged by the control unit.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockOperationResult' }
+        '202':
+          description: Failure recorded; outcome unproven.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StockOperationResult' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          description: Verified rejection (result body) or validation/precondition error.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/StockOperationResult'
+                  - $ref: '#/components/schemas/Error'
         '503': { $ref: '#/components/responses/Unavailable' }
   /v2/etims/stock/operations/{operationKey}:
     get:
@@ -408,6 +528,7 @@ paths:
       tags: [Stock]
       operationId: submitStockMaster
       summary: Send the absolute remaining quantity
+      description: 201 SYNCED, 202 outcome unproven, 422 REJECTED, each with the result body.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -416,13 +537,22 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/StockMasterRequest' }
       responses:
-        '200':
-          description: Stock master outcome.
+        '201':
+          description: Acknowledged.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockMasterResult' }
+        '202':
+          description: Outcome unproven.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockMasterResult' }
+        '422':
+          description: Verified rejection.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StockMasterResult' }
         '503': { $ref: '#/components/responses/Unavailable' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
   /v2/etims/stock/master/operations/{operationKey}:
     get:
       tags: [Stock]
@@ -443,7 +573,7 @@ paths:
       tags: [Reports]
       operationId: getXReport
       summary: Interim totals for a day
-      description: Safe at any time; does not close the period.
+      description: Safe at any time; does not close the period. `date` defaults to today.
       parameters:
         - $ref: '#/components/parameters/ReportDate'
       responses:
@@ -459,9 +589,9 @@ paths:
       operationId: getZReport
       summary: End-of-day totals (once per date)
       description: |
-        Finalises a local aggregate. No remote fiscal-close endpoint is called and local
+        Finalises a local aggregate; no remote fiscal-close endpoint is called and local
         closure does not establish KRA acknowledgement. A second call for the same date
-        returns 409 `Z_REPORT_ALREADY_ISSUED`.
+        returns 409 with `code` (and legacy `error`) `Z_REPORT_ALREADY_ISSUED`.
       parameters:
         - $ref: '#/components/parameters/ReportDate'
       responses:
@@ -472,16 +602,106 @@ paths:
               schema: { $ref: '#/components/schemas/DailyReport' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /v2/etims/webhooks/test:
+    post:
+      tags: [Webhooks]
+      operationId: sendWebhookTest
+      summary: Send a signed webhook.test delivery to the branch URL
+      responses:
+        '200':
+          description: The delivery record.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDelivery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/webhooks/deliveries:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookDeliveries
+      summary: Delivery history for the authenticated branch
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, default: 25 } }
+      responses:
+        '200':
+          description: A page of deliveries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDeliveryPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/webhooks/deliveries/{deliveryId}/retry:
+    post:
+      tags: [Webhooks]
+      operationId: retryWebhookDelivery
+      summary: Retry one failed delivery
+      parameters:
+        - { name: deliveryId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: The new delivery record.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDelivery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v2/etims/webhooks/signing-secret:
+    get:
+      tags: [Webhooks]
+      operationId: getWebhookSigningSecretStatus
+      summary: Whether a signing secret exists (never returns it)
+      description: Not available to delegated branch capabilities.
+      responses:
+        '200':
+          description: Status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookSigningSecretStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Webhooks]
+      operationId: issueWebhookSigningSecret
+      summary: Issue the branch signing secret once
+      description: |
+        Returns `secret` once (`Cache-Control: no-store`). Send no Idempotency-Key
+        (`400 IDEMPOTENCY_KEY_NOT_ACCEPTED`). Rotating an existing secret needs a
+        branch admin key (`409` otherwise). Not available to delegated capabilities.
+        Deliveries carry `X-TIaaS-Signature: sha256=<hex HMAC(body)>` and, when
+        enabled, `X-TaxID-Timestamp`, `X-TaxID-Event-Id` and
+        `X-TaxID-Signature: v1=<hex HMAC(timestamp + "." + eventId + "." + body)>`,
+        keyed with the 32 bytes decoded from the Base64 secret; 300 s tolerance.
+      responses:
+        '200':
+          description: The secret, shown once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookSigningSecret' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v2/etims/diagnostics/requests/{requestId}:
+    get:
+      tags: [Diagnostics]
+      operationId: getRequestDiagnostics
+      summary: Safe metadata for one request by X-Request-Id
+      parameters:
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Request metadata (no bodies).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RequestDiagnostics' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /v2/platform/branch-sessions:
     post:
       tags: [Platform]
       operationId: createBranchSession
       summary: Mint a scoped branch capability from a platform credential
       description: |
-        For platforms acting for many merchants (POS vendors, marketplaces). The
-        platform credential is used only here and for revocation, never on fiscal
-        routes; the returned `accessToken` is the bearer for branch calls. The server
-        may cap the TTL.
+        For platforms acting for many merchants. The platform credential is used only
+        here and for revocation; the returned `accessToken` is the bearer for branch
+        calls. Omitted `scopes` default to the grant's scopes; requesting more than the
+        grant allows is `403`. `ttlSeconds` must be at least 60 and is capped at the
+        server maximum (900 by default).
       security:
         - platformAuth: []
       requestBody:
@@ -495,6 +715,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/BranchSession' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /v2/platform/branch-sessions/{capabilityId}/revoke:
@@ -510,7 +731,6 @@ paths:
           required: true
           schema: { type: integer, minimum: 1 }
       responses:
-        '200': { description: Revoked. }
         '204': { description: Revoked. }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
@@ -519,11 +739,17 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Branch API key from the TaxID workspace, or a branch session `accessToken`.
+      bearerFormat: opaque TaxID credential
+      description: Branch API key or branch session accessToken. Not a JWT.
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Deprecated; use Authorization Bearer. Never send both.
     platformAuth:
       type: http
       scheme: bearer
-      description: Platform credential; only for `/v2/platform/*`.
+      description: Platform credential; only for /v2/platform/*.
 
   parameters:
     IdempotencyKey:
@@ -531,17 +757,18 @@ components:
       in: header
       required: true
       description: Stable per business operation. Reuse with a byte-identical body on retry.
-      schema: { type: string, minLength: 1, maxLength: 255 }
+      schema: { $ref: '#/components/schemas/IdempotencyKeyValue' }
     IdempotencyKeyOptional:
       name: Idempotency-Key
       in: header
       required: false
-      schema: { type: string, minLength: 1, maxLength: 255 }
+      schema: { $ref: '#/components/schemas/IdempotencyKeyValue' }
     PurchaseId:
       name: purchaseId
       in: path
       required: true
-      schema: { type: integer, minimum: 1 }
+      description: TaxID purchase id (also the VSCU invcNo).
+      schema: { type: integer, format: int64, minimum: 1 }
     OperationKey:
       name: operationKey
       in: path
@@ -550,83 +777,101 @@ components:
     ReportDate:
       name: date
       in: query
-      required: true
+      required: false
+      description: YYYY-MM-DD; defaults to today.
       schema: { type: string, format: date }
 
   headers:
     X-Request-Id:
+      description: Effective correlation id (1-64 letters, digits, dot, underscore, hyphen).
       schema: { type: string }
     X-TaxID-Environment:
-      schema: { type: string, enum: [SANDBOX, PRODUCTION] }
+      description: SIMULATED never means KRA sandbox submission.
+      schema: { type: string, enum: [SIMULATED, SANDBOX, PRODUCTION] }
     Retry-After:
       schema: { type: string }
 
   responses:
     OpenObject:
-      description: JSON object; shape is deployment-dependent and passed through by the SDKs.
+      description: JSON object whose fields are set by the backend as a map.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/OpenObject' }
     BadRequest:
-      description: Validation failure.
+      description: |
+        `VALIDATION_FAILED` (with `violations`), `MALFORMED_REQUEST`, `INVALID_REQUEST`,
+        `INVALID_IDEMPOTENCY_KEY`, `IDEMPOTENCY_KEY_NOT_ACCEPTED`,
+        `IDEMPOTENCY_HEADER_CONFLICT`, `AUTH_CREDENTIAL_CONFLICT`.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
-      description: Missing or inactive credential.
+      description: Missing, inactive or expired credential (`UNAUTHORIZED`).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Forbidden:
-      description: Scope denied, or `WORKER_DEFERRED` (retryable with the same key and body).
+      description: |
+        `FORBIDDEN`, `INSUFFICIENT_SCOPE`, `ENVIRONMENT_MISMATCH`, a supplierPin that is
+        not the branch's, or `WORKER_DEFERRED` (refused before dispatch; `retryable`,
+        `Retry-After`; retry with the same key and body).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     NotFound:
       description: |
-        Only a body with `status: ERROR` and `code: NOT_FOUND` shows that TaxID looked
-        the resource up; a 404 from an edge or proxy does not.
+        `NOT_FOUND`. Only a body with `status: ERROR` and a TaxID code shows TaxID
+        looked the resource up; a 404 from an edge or proxy does not.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Conflict:
       description: |
-        Conflict. `IDEMPOTENT_RESULT_LOOKUP_REQUIRED`, `IDEMPOTENT_IDENTITY_UNAVAILABLE`
-        and `IDEMPOTENCY_SCOPE_UNBOUND` mean an earlier claim exists whose outcome is
-        unknown: look up the original, do not resubmit under a new key.
+        `ETIMS_NOT_INITIALIZED`, `FISCAL_DAY_CLOSED`, `Z_REPORT_ALREADY_ISSUED`, or an
+        unresolved earlier claim: `IDEMPOTENT_RESULT_LOOKUP_REQUIRED`,
+        `IDEMPOTENT_IDENTITY_UNAVAILABLE`, `IDEMPOTENCY_SCOPE_UNBOUND` (look up the
+        original; do not resubmit under a new key).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooLarge:
+      description: Body over 2 MiB (`REQUEST_BODY_TOO_LARGE`).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Unprocessable:
       description: |
-        Terminal rejection. `IDEMPOTENCY_KEY_REUSED` (same key, different body) and
-        `FISCAL_IDENTITY_CONFLICT` are conflicts.
+        `IDEMPOTENCY_KEY_REUSED` (same key, different method, route, query or body),
+        `VSCU_TERMINAL_ERROR`, `INVALID_ITEM_CLASSIFICATION`, `PRECONDITION_FAILED`, or a
+        terminal control-unit rejection (problem details with `vscu_code`/`oscu_code`).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     InFlight:
-      description: The first request with this key is still running (`IDEMPOTENT_REQUEST_IN_FLIGHT`).
+      description: The first request with this key is still running (`IDEMPOTENT_RESULT_LOOKUP_REQUIRED`).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     RateLimited:
-      description: Rate limited; honour `Retry-After`.
+      description: '`RATE_LIMITED`; honour `Retry-After`.'
       headers:
         Retry-After: { $ref: '#/components/headers/Retry-After' }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     ServerError:
-      description: On a mutation, the outcome is unknown; inspect before replay.
+      description: '`INTERNAL_ERROR`. On a mutation the outcome is unknown; inspect before replay.'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Unavailable:
       description: |
-        Discriminated by body: `code: KRA_CONNECTIVITY_TIMEOUT` (24-hour VSCU offline
-        ceiling), `oscu_code` present (transient OSCU failure), `code: WORKER_STOPPING`
-        (refused before dispatch, retryable). Anything else on a mutation may follow a
-        commit and is ambiguous.
+        Discriminated by body: `KRA_CONNECTIVITY_TIMEOUT` (24-hour VSCU offline
+        ceiling; tenant suspended), `oscu_code` (transient OSCU failure), `vscu_code`
+        with `transient: true` (transient VSCU failure), `WORKER_STOPPING` (refused
+        before dispatch; retryable), `SALES_NOT_ACCEPTED` (this process takes no sales;
+        nothing was stored or sent; use the API origin). Anything else on a mutation
+        may follow a commit and is ambiguous.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -637,12 +882,12 @@ components:
       additionalProperties: true
 
     Decimal:
-      description: Decimal amount as a string, never a binary float (for example `"5800.00"`).
+      description: Decimal amount as a string (the SDKs never send binary floats), for example `"5800.00"`.
       type: string
       pattern: '^-?\d+(\.\d+)?$'
 
     DecimalLike:
-      description: Decimal sent by the server as a JSON number or a string.
+      description: Decimal returned by the server; Jackson writes BigDecimal as a JSON number.
       oneOf:
         - type: number
         - $ref: '#/components/schemas/Decimal'
@@ -652,6 +897,19 @@ components:
       pattern: '^[A-Z]\d{9}[A-Z]$'
       examples: [A000123456B]
 
+    ClientReference:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: '^[A-Za-z0-9._:/-]+$'
+      description: Caller correlation key, unique within the branch.
+
+    IdempotencyKeyValue:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: '^[^\x00-\x1F\x7F]+$'
+
     Timestamp14:
       type: string
       pattern: '^\d{14}$'
@@ -660,43 +918,49 @@ components:
     TaxBand:
       type: string
       enum: [A, B, C, D, E]
-      description: |
-        A exempt (0%), B standard (16%), C zero-rated (0%), D non-VAT (0%), E special
-        (historical 8% default; confirm against current KRA codes).
+      description: A exempt, B standard 16%, C zero-rated, D non-VAT, E special 8%.
 
     PaymentType:
       type: string
-      pattern: '^0[1-9]$'
-      description: KRA payment type code (01 cash … 06 mobile money).
+      pattern: '^0[1-7]$'
+      description: 01 cash, 02 credit, 03 cash/credit, 04 bank cheque, 05 card, 06 mobile money, 07 other.
 
     FiscalStatus:
       type: string
-      enum: [SIGNED, PENDING_SYNC, OUTCOME_UNKNOWN, RECONCILIATION_REQUIRED, NOT_SENT, FAILED, SYNCED]
+      enum: [SIGNED, PENDING_SYNC, OUTCOME_UNKNOWN, RECONCILIATION_REQUIRED, NOT_SENT, FAILED]
+
+    Code:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string }
 
     SaleItem:
       type: object
       additionalProperties: false
-      required: [sku, itemNm, taxTyCd, qty, unitPrice]
+      required: [sku, itemNm, itemClsCd, taxTyCd, qty, unitPrice]
       properties:
         sku: { type: string, minLength: 1 }
         itemNm: { type: string, minLength: 1 }
-        itemClsCd: { type: string, pattern: '^[0-9]{8,10}$' }
+        itemClsCd: { type: string, pattern: '^[0-9]{8,10}$', description: UN/CEFACT commodity code. }
         taxTyCd: { $ref: '#/components/schemas/TaxBand' }
-        qty: { $ref: '#/components/schemas/Decimal' }
+        qty: { $ref: '#/components/schemas/Decimal', description: 'At least 0.001.' }
         unitPrice: { $ref: '#/components/schemas/Decimal' }
-        pkgUnitCd: { type: string, default: NT }
-        qtyUnitCd: { type: string, default: U }
+        bcd: { type: [string, 'null'] }
+        pkgUnitCd: { type: string }
+        qtyUnitCd: { type: string }
         discount: { $ref: '#/components/schemas/Decimal' }
-        discountRate: { $ref: '#/components/schemas/Decimal' }
+        discountRate: { $ref: '#/components/schemas/Decimal', description: '0 to 100.' }
 
     SaleRequest:
       type: object
       additionalProperties: false
-      required: [supplierPin, clientReference, amount, invoiceDate, itemDescription, taxAmount, pmtTyCd]
+      required: [supplierPin, amount, invoiceDate]
       properties:
         supplierPin: { $ref: '#/components/schemas/KraPin' }
-        clientReference: { type: string, minLength: 1, description: Your invoice number. }
-        amount: { $ref: '#/components/schemas/Decimal' }
+        clientReference: { $ref: '#/components/schemas/ClientReference' }
+        amount: { $ref: '#/components/schemas/Decimal', description: 'Positive; at most 13 integer digits and 2 decimals.' }
         invoiceDate: { type: string, format: date }
         itemDescription: { type: string, maxLength: 200 }
         taxAmount: { $ref: '#/components/schemas/Decimal' }
@@ -704,45 +968,56 @@ components:
         taxBand: { $ref: '#/components/schemas/TaxBand' }
         items:
           type: array
-          minItems: 1
           items: { $ref: '#/components/schemas/SaleItem' }
         buyerPin: { $ref: '#/components/schemas/KraPin' }
         buyerName: { type: string }
-      oneOf:
-        - required: [taxBand]
-          not: { required: [items] }
-        - required: [items]
-          not: { required: [taxBand] }
 
     SaleResult:
       type: object
       additionalProperties: true
       required: [purchaseId, status]
       properties:
-        purchaseId: { type: integer, minimum: 1 }
-        status: { $ref: '#/components/schemas/FiscalStatus' }
+        purchaseId: { type: integer, format: int64, minimum: 1 }
         clientReference: { type: [string, 'null'] }
         requestId: { type: [string, 'null'] }
-        cuInvoiceNumber: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/FiscalStatus' }
+        type: { type: [string, 'null'], examples: [SALE] }
+        supplier: { type: [string, 'null'], description: Resolved supplier taxpayer name. }
+        cuInvoiceNumber: { type: [string, 'null'], examples: ['KRACU0100000001/1 NS'] }
         sdcId: { type: [string, 'null'] }
         receiptSignature: { type: [string, 'null'] }
-        kraQrPayload: { type: [string, 'null'], description: 'date#time#cuNumber#receiptNo#internalData#signature' }
-        vscuTimestamp: { type: [string, 'null'] }
+        kraQrPayload:
+          type: [string, 'null']
+          description: 'ddMMyyyy#HHmmss#cu_number#cu_receipt_number#internal_data#receipt_signature (TIS v2.0 §6.23.8).'
+        vscuTimestamp: { type: [string, 'null'], description: yyyyMMddHHmmss }
       description: '`SIGNED` requires non-blank `cuInvoiceNumber`, `sdcId` and `receiptSignature`.'
 
     SaleStatusResult:
-      allOf:
-        - $ref: '#/components/schemas/SaleResult'
-        - type: object
-          properties:
-            failureReason: { type: [string, 'null'] }
+      type: object
+      additionalProperties: true
+      required: [purchaseId, status]
+      properties:
+        purchaseId: { type: integer, format: int64, minimum: 1 }
+        clientReference: { type: [string, 'null'] }
+        requestId: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/FiscalStatus' }
+        cuInvoiceNumber: { type: [string, 'null'] }
+        sdcId: { type: [string, 'null'] }
+        receiptSignature: { type: [string, 'null'] }
+        kraQrPayload: { type: [string, 'null'] }
+        vscuTimestamp: { type: [string, 'null'] }
+        failureReason: { type: [string, 'null'] }
 
     SaleOriginalResult:
       type: object
       additionalProperties: true
       required: [purchaseId]
       properties:
-        purchaseId: { type: integer, minimum: 1 }
+        purchaseId: { type: integer, format: int64, minimum: 1 }
+        payload: { description: Business snapshot before protocol adaptation. }
+        payloadKind: { type: string, examples: [BUSINESS_SNAPSHOT_BEFORE_PROTOCOL_ADAPTATION] }
+        canonicalInvoice: { type: [string, 'null'] }
+        originalTransport: { $ref: '#/components/schemas/OpenObject' }
 
     CreditNoteReason:
       type: string
@@ -758,13 +1033,13 @@ components:
       required: [originalItemSeq, qty]
       properties:
         originalItemSeq: { type: integer, minimum: 1 }
-        qty: { $ref: '#/components/schemas/Decimal' }
+        qty: { $ref: '#/components/schemas/Decimal', description: 'Positive; at most 9 integer digits and 2 decimals.' }
 
     CreditNoteRequest:
       type: object
       additionalProperties: false
       properties:
-        clientReference: { type: string }
+        clientReference: { $ref: '#/components/schemas/ClientReference' }
         reason: { type: string }
         reasonCode: { $ref: '#/components/schemas/CreditNoteReason' }
         returnLines:
@@ -773,23 +1048,24 @@ components:
         items:
           deprecated: true
           type: array
-          items: { $ref: '#/components/schemas/OpenObject' }
+          items: { $ref: '#/components/schemas/SaleItem' }
 
     CreditNoteResult:
       type: object
       additionalProperties: true
       required: [creditNoteId, originalPurchaseId, status]
       properties:
-        creditNoteId: { type: integer, minimum: 1 }
-        originalPurchaseId: { type: integer, minimum: 1 }
-        status: { $ref: '#/components/schemas/FiscalStatus' }
+        creditNoteId: { type: integer, format: int64, minimum: 1 }
+        originalPurchaseId: { type: integer, format: int64, minimum: 1 }
         clientReference: { type: [string, 'null'] }
         requestId: { type: [string, 'null'] }
-        cuInvoiceNumber: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/FiscalStatus' }
+        cuInvoiceNumber: { type: [string, 'null'], examples: ['KRACU0100000002/2 NC'] }
         sdcId: { type: [string, 'null'] }
         receiptSignature: { type: [string, 'null'] }
         kraQrPayload: { type: [string, 'null'] }
         vscuTimestamp: { type: [string, 'null'] }
+        originalRcptNo: { type: [string, 'null'], description: CU invoice number of the original receipt. }
 
     CreditNoteConflict:
       allOf:
@@ -812,24 +1088,69 @@ components:
     ItemRegistration:
       type: object
       additionalProperties: false
-      required: [sku, itemNm, itemClsCd, taxTyCd, qty, unitPrice]
+      required: [sku, itemNm, itemClsCd, taxTyCd, unitPrice]
       properties:
         sku: { type: string, minLength: 1, maxLength: 255 }
         itemNm: { type: string, minLength: 1, maxLength: 200 }
         itemClsCd: { type: string, pattern: '^[0-9]{8,10}$' }
         taxTyCd: { $ref: '#/components/schemas/TaxBand' }
-        qty: { $ref: '#/components/schemas/Decimal' }
         unitPrice: { $ref: '#/components/schemas/Decimal' }
+        qty: { $ref: '#/components/schemas/Decimal' }
         bcd: { type: [string, 'null'], maxLength: 20 }
         pkgUnitCd: { type: string }
         qtyUnitCd: { type: string }
 
-    ItemRegistrationResult:
+    Item:
       type: object
       additionalProperties: true
       properties:
+        id: { type: integer }
+        sku: { type: string }
         itemCd: { type: string, description: Server-generated fiscal item code. }
+        itemClsCd: { type: string }
+        itemNm: { type: string }
+        taxTyCd: { $ref: '#/components/schemas/TaxBand' }
+        pkgUnitCd: { type: [string, 'null'] }
+        qtyUnitCd: { type: [string, 'null'] }
+        bcd: { type: [string, 'null'] }
+        useYn: { type: string, enum: [Y, N] }
         vscuRegistered: { type: boolean }
+        registered: { type: boolean }
+        registeredAt: { type: [string, 'null'], format: date-time }
+
+    Page:
+      type: object
+      additionalProperties: true
+      properties:
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+        number: { type: integer }
+        size: { type: integer }
+
+    ItemPage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          properties:
+            content: { type: array, items: { $ref: '#/components/schemas/Item' } }
+
+    Commodity:
+      type: object
+      additionalProperties: true
+      properties:
+        code: { type: string }
+        name: { type: string }
+        taxBand: { type: [string, 'null'] }
+        majorTarget: { type: [string, 'null'] }
+        refreshedAt: { type: [string, 'null'], format: date-time }
+        source: { type: string }
+
+    CommodityPage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          properties:
+            content: { type: array, items: { $ref: '#/components/schemas/Commodity' } }
 
     BulkImportResult:
       type: object
@@ -848,27 +1169,68 @@ components:
         pin: { $ref: '#/components/schemas/KraPin' }
         name: { type: string, minLength: 1, maxLength: 60 }
 
+    Customer:
+      type: object
+      additionalProperties: true
+      properties:
+        pin: { type: string }
+        name: { type: string }
+        customerNumber: { type: [string, 'null'] }
+        registered: { type: boolean }
+        vscuRegistered: { type: boolean }
+
+    CustomerLookup:
+      type: object
+      additionalProperties: true
+      required: [pin, status]
+      properties:
+        pin: { type: string }
+        status: { type: string, enum: [FOUND, NOT_FOUND, UNVERIFIED] }
+        name: { type: string }
+        taxpayerStatus: { type: string }
+        protocol: { type: string, enum: [OSCU, VSCU] }
+        branchRegistrationConfirmed: { type: boolean }
+
+    DeviceStatus:
+      type: object
+      additionalProperties: true
+      properties:
+        deviceId: { type: integer }
+        tin: { type: string }
+        bhfId: { type: string }
+        dvcSrlNo: { type: string }
+        status: { type: string, description: Initialization state. }
+        handshakeComplete: { type: boolean }
+
+    DeviceHealth:
+      type: object
+      additionalProperties: true
+      required: [status]
+      properties:
+        status: { type: string, enum: [AVAILABLE, UNAVAILABLE] }
+        scope: { type: string, examples: [branch] }
+
     StockAdjustmentLine:
       type: object
       additionalProperties: false
       required: [itemCd, itemNm, ioType, pkgUnitCd, pkgQty, qtyUnitCd, qty, prc, totDcAmt, taxTyCd]
       properties:
-        itemCd: { type: string }
-        itemNm: { type: string }
+        itemCd: { type: string, minLength: 1 }
+        itemNm: { type: string, minLength: 1 }
         ioType: { type: string, enum: [M, A, I], description: 'M import/received (in), A adjustment (out), I issue/transfer (out)' }
-        pkgUnitCd: { type: string, default: NT }
-        pkgQty: { $ref: '#/components/schemas/Decimal' }
-        qtyUnitCd: { type: string, default: U }
-        qty: { $ref: '#/components/schemas/Decimal' }
-        prc: { $ref: '#/components/schemas/Decimal' }
-        totDcAmt: { $ref: '#/components/schemas/Decimal' }
+        pkgUnitCd: { type: string, minLength: 1 }
+        pkgQty: { $ref: '#/components/schemas/Decimal', description: Positive. }
+        qtyUnitCd: { type: string, minLength: 1 }
+        qty: { $ref: '#/components/schemas/Decimal', description: Positive. }
+        prc: { $ref: '#/components/schemas/Decimal', description: Zero or positive. }
+        totDcAmt: { $ref: '#/components/schemas/Decimal', description: Zero or positive. }
         taxTyCd: { $ref: '#/components/schemas/TaxBand' }
         barcode: { type: string }
 
     StockAdjustmentRequest:
       type: object
       additionalProperties: false
-      required: [lines, orgSarNo]
+      required: [lines]
       properties:
         lines:
           type: array
@@ -877,12 +1239,12 @@ components:
         custTin: { $ref: '#/components/schemas/KraPin' }
         custNm: { type: string }
         remark: { type: string, maxLength: 400 }
-        orgSarNo: { type: integer, minimum: 0 }
+        orgSarNo: { type: integer, minimum: 0, default: 0 }
 
     StockOperationResult:
       type: object
       additionalProperties: true
-      required: [operationKey, movementId, sarNo, status, payloadSha256, totAmt, totTaxAmt]
+      required: [operationKey, movementId, sarNo, status, payloadSha256]
       properties:
         operationKey: { type: string }
         movementId: { type: integer }
@@ -891,7 +1253,13 @@ components:
         payloadSha256: { type: string }
         totAmt: { $ref: '#/components/schemas/DecimalLike' }
         totTaxAmt: { $ref: '#/components/schemas/DecimalLike' }
-        kraAcknowledged: { type: boolean, default: false }
+        syncedAt: { description: 'When the device acknowledged it, if it did.' }
+        tin: { type: string }
+        bhfId: { type: string }
+        kraAcknowledged: { type: boolean, description: Always false; device acknowledgement is not KRA acknowledgement. }
+        observations: { type: [array, 'null'], items: { $ref: '#/components/schemas/OpenObject' } }
+        originalBusiness: { description: The business request as received. }
+        transport: { description: Protocol transport inspection. }
 
     StockMasterRequest:
       type: object
@@ -900,7 +1268,7 @@ components:
       properties:
         originalIoKey: { type: string, minLength: 1, maxLength: 200 }
         itemCd: { type: string, minLength: 1, maxLength: 20 }
-        rsdQty: { $ref: '#/components/schemas/Decimal' }
+        rsdQty: { $ref: '#/components/schemas/Decimal', description: 'Zero or positive; at most 16 integer digits and 2 decimals.' }
 
     StockMasterResult:
       type: object
@@ -912,10 +1280,10 @@ components:
         itemCd: { type: string }
         status: { type: string, enum: [SYNCED, REJECTED, OUTCOME_UNKNOWN] }
         payloadSha256: { type: string }
-        kraAcknowledged: { type: boolean, default: false }
-        transport:
-          type: array
-          items: { $ref: '#/components/schemas/OpenObject' }
+        kraAcknowledged: { type: boolean }
+        semantics: { type: string }
+        originalBusiness: { description: The business request as received. }
+        transport: { description: Protocol transport inspection. }
 
     BandTotals:
       type: object
@@ -945,7 +1313,7 @@ components:
             currency: { type: string, examples: [KES] }
             taxBands:
               type: object
-              propertyNames: { $ref: '#/components/schemas/TaxBand' }
+              description: Keyed by band; records without a band appear under UNCLASSIFIED.
               additionalProperties: { $ref: '#/components/schemas/BandTotals' }
         vscuSyncRequired: { type: boolean }
         zReportNo: { type: [integer, 'null'] }
@@ -954,46 +1322,115 @@ components:
         closureScope: { type: string }
         deviceFiscalCloseSupported: { type: boolean }
 
+    WebhookDelivery:
+      type: object
+      additionalProperties: true
+      required: [id, eventType, status, attemptCount, payloadSha256, createdAt]
+      properties:
+        id: { type: integer }
+        eventType: { type: string, examples: [receipt.signed, receipt.failed, webhook.test] }
+        status: { type: string }
+        attemptCount: { type: integer }
+        payloadSha256: { type: string }
+        lastError: { type: [string, 'null'] }
+        parentDeliveryId: { type: [integer, 'null'] }
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+
+    WebhookDeliveryPage:
+      type: object
+      additionalProperties: true
+      required: [content, number, size, totalElements, totalPages]
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }
+        number: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+
+    WebhookSigningSecretStatus:
+      type: object
+      additionalProperties: true
+      required: [configured]
+      properties:
+        configured: { type: boolean }
+        createdAt: { type: [string, 'null'], format: date-time }
+        rotatedAt: { type: [string, 'null'], format: date-time }
+
+    WebhookSigningSecret:
+      type: object
+      additionalProperties: true
+      required: [secret, algorithm, signatureHeader, createdAt]
+      properties:
+        secret: { type: string, description: Standard Base64 of 32 random bytes. Shown once. }
+        algorithm: { type: string, examples: [HmacSHA256] }
+        signatureHeader: { type: string, examples: [X-TIaaS-Signature] }
+        createdAt: { type: string, format: date-time }
+        rotatedAt: { type: [string, 'null'], format: date-time }
+
+    RequestDiagnostics:
+      type: object
+      additionalProperties: true
+      properties:
+        requestId: { type: string }
+        method: { type: string }
+        path: { type: string }
+        responseStatus: { type: integer }
+        durationMs: { type: integer }
+        createdAt: { type: string, format: date-time }
+        platformClientId: { type: integer }
+        platformGrantId: { type: integer }
+        capabilityId: { type: integer }
+
+    Scope:
+      type: string
+      enum: [diagnostics:read, withholding:approve, withholding:read, withholding:write, sale:create,
+             sale:read, credit-note:create, reports:read, reports:write, items:read, items:write,
+             webhooks:read, webhooks:write, reference:read, stock:write, customers:write,
+             device:read, device:initialize]
+
     BranchSessionRequest:
       type: object
       additionalProperties: false
-      required: [grantId, scopes, ttlSeconds]
+      required: [grantId]
       properties:
-        grantId: { type: integer, minimum: 1 }
+        grantId: { type: integer, format: int64, minimum: 1 }
         scopes:
           type: array
-          minItems: 1
           uniqueItems: true
-          items: { type: string, minLength: 1 }
+          description: Omitted or empty means the grant's scopes.
+          items: { $ref: '#/components/schemas/Scope' }
           examples: [[sale:create]]
-        ttlSeconds: { type: integer, minimum: 1, examples: [900] }
+        ttlSeconds: { type: integer, minimum: 60, description: Capped at the server maximum (900 by default). }
 
     BranchSession:
       type: object
       additionalProperties: false
       required: [accessToken, expiresAt, capabilityId, grantId, environment, scopes]
       properties:
-        accessToken: { type: string }
+        accessToken: { type: string, description: 'Opaque; prefixed txd_branch_.' }
         expiresAt: { type: string, format: date-time }
-        capabilityId: { type: integer, minimum: 1 }
-        grantId: { type: integer, minimum: 1 }
+        capabilityId: { type: integer, format: int64 }
+        grantId: { type: integer, format: int64 }
         environment: { type: string, enum: [SANDBOX, PRODUCTION] }
         scopes:
           type: array
-          items: { type: string }
+          items: { $ref: '#/components/schemas/Scope' }
 
     Error:
-      description: TaxID flat error or RFC 9457 problem details.
+      description: TaxID flat error, or RFC 9457 problem details for control-unit signing failures.
       type: object
       additionalProperties: true
       properties:
-        status: { description: '`ERROR` in TaxID flat errors.' }
+        status: { description: '`ERROR` in flat errors; the HTTP status in problem details.' }
         code: { type: string, description: 'Stable machine code, for example `NOT_FOUND`.' }
-        errorCode: { type: string }
+        error: { type: string, description: Legacy duplicate of code on some routes. }
         message: { type: string }
-        error: { type: string }
+        retryable: { type: boolean }
+        violations: { type: array, items: { $ref: '#/components/schemas/OpenObject' } }
+        type: { type: string }
         title: { type: string }
         detail: { type: string }
-        requestId: { type: string }
-        oscu_code: { type: string }
         vscu_code: { type: string }
+        oscu_code: { type: string }
+        transient: { type: boolean }

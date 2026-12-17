@@ -6,6 +6,7 @@ import {
   ConflictError,
   CreditNoteConflictError,
   CreditNoteExceedsOriginalError,
+  CreditNoteOutcomeUnresolvedError,
   IdempotentOutcomeUnresolvedError,
   KRA_ERROR_MAP,
   KRA_SUCCESS_CODES,
@@ -14,7 +15,9 @@ import {
   NotFoundError,
   OSCUUnavailableError,
   RateLimitError,
+  SalesNotAcceptedError,
   ServiceUnavailableError,
+  StockRejectedError,
   TaxIDError,
   WorkerDeferredError,
   WorkerStoppingError,
@@ -27,7 +30,21 @@ import {
   type ResultKind,
 } from './validate.js'
 import {
+  CLIENT_REFERENCE_PATTERN,
   KRA_PIN_PATTERN,
+  type Code,
+  type Commodity,
+  type Customer,
+  type CustomerLookup,
+  type DeviceHealth,
+  type DeviceStatus,
+  type Item,
+  type Page,
+  type RequestDiagnostics,
+  type WebhookDelivery,
+  type WebhookDeliveryPage,
+  type WebhookSigningSecret,
+  type WebhookSigningSecretStatus,
   type CreditNoteReason,
   type CreditNoteResult,
   type CustomerRegistration,
@@ -112,12 +129,19 @@ const RESULT_ROUTES: ReadonlyArray<readonly [RegExp, ResultKind]> = [
   [/\/v2\/etims\/stock\/master\/operations\/[^/]+$/, 'stockMaster'],
 ]
 const CREDIT_NOTE_PATH = /\/v2\/etims\/sale\/[^/]+\/credit-note$/
+const STOCK_PATH = /\/v2\/etims\/stock\/(adjustment|master)$/
+
+function unresolvedType(path: string): typeof IdempotentOutcomeUnresolvedError {
+  return CREDIT_NOTE_PATH.test(path) ? CreditNoteOutcomeUnresolvedError : IdempotentOutcomeUnresolvedError
+}
 
 interface RequestOptions {
   json?: unknown
   form?: FormData
   idempotencyKey?: string
   query?: Record<string, string>
+  /** The route returns a JSON array (reference lists). */
+  array?: boolean
 }
 
 interface ErrorFields {
@@ -174,6 +198,7 @@ export class TaxIDClient {
    */
   async submitSale(invoice: SaleInvoice, options: { idempotencyKey: string }): Promise<WithMetadata<SaleResult>> {
     requireKey(options?.idempotencyKey, 'submitSale')
+    checkClientReference(invoice.invcNo, 'invcNo (sent as clientReference)')
     return this.#request('POST', '/v2/etims/sale', {
       json: toSalePayload(invoice),
       idempotencyKey: options.idempotencyKey,
@@ -183,6 +208,7 @@ export class TaxIDClient {
   /** Send a flat `/v2` sale body you built yourself (see SalePayload). */
   async submitSalePayload(payload: SalePayload, options: { idempotencyKey: string }): Promise<WithMetadata<SaleResult>> {
     requireKey(options?.idempotencyKey, 'submitSalePayload')
+    if (payload.clientReference !== undefined) checkClientReference(payload.clientReference, 'clientReference')
     return this.#request('POST', '/v2/etims/sale', {
       json: payload,
       idempotencyKey: options.idempotencyKey,
@@ -219,6 +245,8 @@ export class TaxIDClient {
     if (!options?.clientReference && !options?.idempotencyKey) {
       throw new RangeError('Credit notes require a stable clientReference or idempotencyKey')
     }
+    if (options.clientReference !== undefined) checkClientReference(options.clientReference, 'clientReference')
+    if (options.idempotencyKey !== undefined) requireKey(options.idempotencyKey, 'issueCreditNote')
     const body: JsonObject = {}
     if (options.clientReference !== undefined) body['clientReference'] = options.clientReference
     if (options.reason !== undefined) body['reason'] = options.reason
@@ -238,7 +266,7 @@ export class TaxIDClient {
   // ---- Items and customers --------------------------------------------------
 
   /** Register a catalogue item. `sku` is yours; TaxID owns the fiscal item code. */
-  async registerItem(item: ItemRegistration | ItemDetail): Promise<WithMetadata<JsonObject>> {
+  async registerItem(item: ItemRegistration | ItemDetail): Promise<WithMetadata<Item>> {
     let payload: unknown
     if ('sku' in item) {
       if (!/^[0-9]{8,10}$/.test(item.itemClsCd)) throw new RangeError('itemClsCd must be 8–10 digits')
@@ -257,7 +285,18 @@ export class TaxIDClient {
       if (!item.itemClsCd) throw new RangeError('Item registration requires itemClsCd')
       payload = toSaleLine(item)
     }
-    return this.#request('POST', '/v2/etims/items', { json: payload }) as Promise<WithMetadata<JsonObject>>
+    return this.#request('POST', '/v2/etims/items', { json: payload }) as Promise<WithMetadata<Item>>
+  }
+
+  /** A page of this branch's registered items. */
+  async listItems(options: { page?: number; size?: number } = {}): Promise<WithMetadata<Page<Item>>> {
+    return this.#request('GET', '/v2/etims/items', { query: pageQuery(options) }) as Promise<WithMetadata<Page<Item>>>
+  }
+
+  /** Deactivate an item (useYn=N). It stays in history. */
+  async deactivateItem(sku: string): Promise<WithMetadata<JsonObject>> {
+    if (!sku) throw new RangeError('sku is required')
+    return this.#request('DELETE', `/v2/etims/items/${encodeURIComponent(sku)}`) as Promise<WithMetadata<JsonObject>>
   }
 
   /** Register a CSV catalogue. A 207 means some rows failed: check `failed`. */
@@ -269,28 +308,84 @@ export class TaxIDClient {
   }
 
   /** Read taxpayer information; does not register a customer. */
-  async lookupCustomer(pin: string): Promise<WithMetadata<JsonObject>> {
+  async lookupCustomer(pin: string): Promise<WithMetadata<CustomerLookup>> {
     if (!KRA_PIN_PATTERN.test(pin)) throw new RangeError(CUSTOMER_PIN_REQUIRED)
-    return this.#request('GET', '/v2/etims/customers/lookup', { query: { pin } }) as Promise<WithMetadata<JsonObject>>
+    return this.#request('GET', '/v2/etims/customers/lookup', { query: { pin } }) as Promise<WithMetadata<CustomerLookup>>
   }
 
-  async registerCustomer(registration: CustomerRegistration): Promise<WithMetadata<JsonObject>> {
+  async registerCustomer(registration: CustomerRegistration): Promise<WithMetadata<Customer>> {
     if (!KRA_PIN_PATTERN.test(registration.pin)) throw new RangeError(CUSTOMER_PIN_REQUIRED)
     if (!registration.name || registration.name.length > 60) throw new RangeError('name must be 1–60 characters')
     return this.#request('POST', '/v2/etims/customers', {
       json: { pin: registration.pin, name: registration.name },
-    }) as Promise<WithMetadata<JsonObject>>
+    }) as Promise<WithMetadata<Customer>>
+  }
+
+  // ---- KRA reference data ---------------------------------------------------
+
+  /** Tax band codes A to E with their names. */
+  async taxBands(): Promise<Code[]> {
+    return (await this.#request('GET', '/v2/etims/reference/tax-bands', { array: true })) as Code[]
+  }
+
+  /** Payment type codes 01 to 07 with their names. */
+  async paymentTypes(): Promise<Code[]> {
+    return (await this.#request('GET', '/v2/etims/reference/payment-types', { array: true })) as Code[]
+  }
+
+  /** Search cached KRA item classification codes by code or name fragment. */
+  async searchCommodityCodes(
+    options: { q?: string; page?: number; size?: number } = {},
+  ): Promise<WithMetadata<Page<Commodity>>> {
+    const query = pageQuery(options)
+    if (options.q) query['q'] = options.q
+    return this.#request('GET', '/v2/etims/reference/commodity-codes', { query }) as Promise<WithMetadata<Page<Commodity>>>
+  }
+
+  /** Safe metadata for one of your requests, by its X-Request-Id. */
+  async requestDiagnostics(requestId: string): Promise<WithMetadata<RequestDiagnostics>> {
+    if (!requestId) throw new RangeError('requestId is required')
+    return this.#request('GET', `/v2/etims/diagnostics/requests/${encodeURIComponent(requestId)}`) as Promise<
+      WithMetadata<RequestDiagnostics>
+    >
+  }
+
+  // ---- Webhooks -------------------------------------------------------------
+
+  /**
+   * Branch webhook operations. Verify inbound deliveries with
+   * `verifyWebhookRequest` from `taxid-etims/webhooks`.
+   */
+  get webhooks(): {
+    test(): Promise<WithMetadata<WebhookDelivery>>
+    deliveries(options?: { page?: number; size?: number }): Promise<WithMetadata<WebhookDeliveryPage>>
+    retry(deliveryId: number): Promise<WithMetadata<WebhookDelivery>>
+    signingSecretStatus(): Promise<WithMetadata<WebhookSigningSecretStatus>>
+    issueSigningSecret(): Promise<WithMetadata<WebhookSigningSecret>>
+  } {
+    const call = <T>(method: string, path: string, query?: Record<string, string>) =>
+      this.#request(method, path, query ? { query } : {}) as Promise<WithMetadata<T>>
+    return {
+      test: () => call<WebhookDelivery>('POST', '/v2/etims/webhooks/test'),
+      deliveries: (options = {}) =>
+        call<WebhookDeliveryPage>('GET', '/v2/etims/webhooks/deliveries', pageQuery({ page: 0, size: 25, ...options })),
+      retry: async (deliveryId) =>
+        call<WebhookDelivery>('POST', `/v2/etims/webhooks/deliveries/${positiveId(deliveryId, 'deliveryId')}/retry`),
+      signingSecretStatus: () => call<WebhookSigningSecretStatus>('GET', '/v2/etims/webhooks/signing-secret'),
+      // Never keyed: TaxID refuses an Idempotency-Key here so the secret is never cached.
+      issueSigningSecret: () => call<WebhookSigningSecret>('POST', '/v2/etims/webhooks/signing-secret'),
+    }
   }
 
   // ---- Device ---------------------------------------------------------------
 
-  async deviceStatus(): Promise<WithMetadata<JsonObject>> {
-    return this.#request('GET', '/v2/etims/device') as Promise<WithMetadata<JsonObject>>
+  async deviceStatus(): Promise<WithMetadata<DeviceStatus>> {
+    return this.#request('GET', '/v2/etims/device') as Promise<WithMetadata<DeviceStatus>>
   }
 
   /** Read-only protocol probe; does not prove central KRA synchronisation. */
-  async deviceHealth(): Promise<WithMetadata<JsonObject>> {
-    return this.#request('GET', '/v2/etims/device/health') as Promise<WithMetadata<JsonObject>>
+  async deviceHealth(): Promise<WithMetadata<DeviceHealth>> {
+    return this.#request('GET', '/v2/etims/device/health') as Promise<WithMetadata<DeviceHealth>>
   }
 
   /** Engineering support and restrictions; never authorization or KRA approval. */
@@ -317,7 +412,11 @@ export class TaxIDClient {
     return this.#request('POST', '/v2/etims/init') as Promise<WithMetadata<JsonObject>>
   }
 
-  /** READY confirms the checkpoint; OUTCOME_UNKNOWN or KEY_REQUIRED need recovery, not resend. */
+  /**
+   * READY confirms the checkpoint; OUTCOME_UNKNOWN or KEY_REQUIRED need recovery, not resend.
+   * Operator only: TaxID restricts this route to admin keys and leaves it out of the public
+   * contract, so branch keys and platform sessions get 403.
+   */
   async initializeDeviceHandshake(): Promise<WithMetadata<JsonObject>> {
     return this.#request('GET', '/v2/etims/init-handshake') as Promise<WithMetadata<JsonObject>>
   }
@@ -395,19 +494,15 @@ export class TaxIDClient {
 
   // ---- Reports --------------------------------------------------------------
 
-  /** Interim totals (YYYY-MM-DD). Safe at any time. */
-  async getXReport(date: string): Promise<WithMetadata<DailyReport>> {
-    return this.#request('GET', '/v2/reports/daily-x', { query: { date: isoDate(date) } }) as Promise<
-      WithMetadata<DailyReport>
-    >
+  /** Interim totals for a date (YYYY-MM-DD; the server defaults to today). Safe at any time. */
+  async getXReport(date?: string): Promise<WithMetadata<DailyReport>> {
+    return this.#request('GET', '/v2/reports/daily-x', dateQuery(date)) as Promise<WithMetadata<DailyReport>>
   }
 
   /** End-of-day local aggregate, once per date. Not a KRA acknowledgement. */
-  async getZReport(date: string): Promise<WithMetadata<DailyReport>> {
+  async getZReport(date?: string): Promise<WithMetadata<DailyReport>> {
     try {
-      return (await this.#request('POST', '/v2/reports/daily-z', { query: { date: isoDate(date) } })) as WithMetadata<
-        DailyReport
-      >
+      return (await this.#request('POST', '/v2/reports/daily-z', dateQuery(date))) as WithMetadata<DailyReport>
     } catch (error) {
       if (error instanceof ConflictError && !(error instanceof ZReportAlreadyIssuedError)) {
         const z = new ZReportAlreadyIssuedError(`Z-Report already issued for date=${date}: ${error.message}`, {
@@ -415,7 +510,7 @@ export class TaxIDClient {
           body: error.body,
         })
         copyResponseFields(error, z)
-        z.reportDate = date
+        z.reportDate = date ?? null
         throw z
       }
       throw error
@@ -472,7 +567,7 @@ export class TaxIDClient {
     const resultKind = RESULT_ROUTES.find(([re]) => re.test(url.pathname))?.[1]
 
     try {
-      const parsed = parseBody(response.status, text, fields, upper, url.pathname, idempotencyKey)
+      const parsed = parseBody(response.status, text, fields, upper, url.pathname, idempotencyKey, options.array === true)
       if (resultKind !== undefined) {
         const problem = validateResult(resultKind, parsed)
         if (problem !== null) {
@@ -507,10 +602,41 @@ export class TaxIDClient {
 
 // ---- Helpers -----------------------------------------------------------------
 
+// TaxID accepts 1-200 characters without control characters (IdempotencyFilter).
+const IDEMPOTENCY_KEY = /^[^\u0000-\u001f\u007f]{1,200}$/
+
 function requireKey(key: string | undefined, method: string, message?: string): asserts key is string {
   if (typeof key !== 'string' || key.trim() === '') {
     throw new RangeError(message ?? `${method} requires a stable idempotencyKey (for example your invoice number).`)
   }
+  if (!IDEMPOTENCY_KEY.test(key)) {
+    throw new RangeError('idempotencyKey must be 1-200 characters without control characters')
+  }
+}
+
+function checkClientReference(value: string, field: string): void {
+  if (!CLIENT_REFERENCE_PATTERN.test(value)) {
+    throw new RangeError(
+      `${field} must be 1-100 characters of letters, digits and . _ : / - (TaxID rejects others)`,
+    )
+  }
+}
+
+function pageQuery(options: { page?: number; size?: number }): Record<string, string> {
+  const query: Record<string, string> = {}
+  if (options.page !== undefined) {
+    if (!Number.isSafeInteger(options.page) || options.page < 0) throw new RangeError('page must be a non-negative integer')
+    query['page'] = String(options.page)
+  }
+  if (options.size !== undefined) {
+    if (!Number.isSafeInteger(options.size) || options.size < 1) throw new RangeError('size must be a positive integer')
+    query['size'] = String(options.size)
+  }
+  return query
+}
+
+function dateQuery(date: string | undefined): { query?: Record<string, string> } {
+  return date === undefined ? {} : { query: { date: isoDate(date) } }
 }
 
 function positiveId(value: number, field: string): number {
@@ -584,6 +710,11 @@ function raise503(fields: ErrorFields, mutating: boolean, idempotencyKey: string
     error = new WorkerStoppingError(`TaxID fiscal worker is stopping (HTTP 503): ${message}`, {
       code, retryable: true, idempotencyKey, body,
     })
+  } else if (code === 'SALES_NOT_ACCEPTED') {
+    error = new SalesNotAcceptedError(
+      `TaxID process does not accept sales; nothing was stored or sent (HTTP 503): ${message} Point baseUrl at the TaxID API origin.`,
+      { code, idempotencyKey, body },
+    )
   } else {
     const detail = code ? ` [${code}]` : ''
     const text = `TaxID service unavailable (HTTP 503)${detail}: ${message}`
@@ -593,7 +724,8 @@ function raise503(fields: ErrorFields, mutating: boolean, idempotencyKey: string
         })
       : new ServiceUnavailableError(text, { code, idempotencyKey, body })
   }
-  error.requiresReconciliation = mutating && !error.retryable
+  if (body['vscu_code'] !== undefined && body['vscu_code'] !== null) error.vscuCode = String(body['vscu_code'])
+  error.requiresReconciliation = mutating && !error.retryable && !(error instanceof SalesNotAcceptedError)
   throw error
 }
 
@@ -604,6 +736,7 @@ function parseBody(
   method: string,
   path: string,
   idempotencyKey: string | null,
+  array = false,
 ): unknown {
   const mutating = MUTATING.has(method)
   const { body, message } = fields
@@ -618,7 +751,7 @@ function parseBody(
         if (code === null && typeof body['error'] === 'string' && MACHINE_CODE.test(body['error'])) code = body['error']
         const msg = `Conflict (HTTP 409)${code ? ` [${code}]` : ''}: ${message}`
         if (code !== null && UNRESOLVED_IDEMPOTENCY.has(code)) {
-          throw new IdempotentOutcomeUnresolvedError(
+          throw new (unresolvedType(path))(
             `${msg} Retain the original idempotency key and look up the original operation; do not resubmit under a new key.`,
             { ...opts, code },
           )
@@ -632,7 +765,7 @@ function parseBody(
         throw new ConflictError(msg, { ...opts, code })
       }
       case 425:
-        throw new IdempotentOutcomeUnresolvedError(
+        throw new (unresolvedType(path))(
           `Request with this idempotency key is still in flight (HTTP 425): ${message} Retain the original key and inspect its status before considering replay.`,
           opts,
         )
@@ -645,6 +778,21 @@ function parseBody(
           e.alreadyReversed = asDecimal(body['alreadyReversed'])
           e.originalItemSeq = typeof body['originalItemSeq'] === 'number' ? body['originalItemSeq'] : null
           e.remainingQuantity = asDecimal(body['remainingQuantity'])
+          throw e
+        }
+        if (STOCK_PATH.test(path) && body['status'] === 'REJECTED' && typeof body['operationKey'] === 'string') {
+          const e = new StockRejectedError(
+            'The control unit rejected this stock operation (HTTP 422); correct it and submit a new operation.',
+            { code: 'REJECTED', idempotencyKey, body },
+          )
+          e.result = body
+          throw e
+        }
+        if (body['vscu_code'] !== undefined || body['oscu_code'] !== undefined) {
+          const e = new TaxIDError(`Control unit rejected the request (HTTP 422): ${message}`, {
+            code, resultCd: String(body['vscu_code'] ?? body['oscu_code']), idempotencyKey, body,
+          })
+          if (body['vscu_code'] !== undefined) e.vscuCode = String(body['vscu_code'])
           throw e
         }
         break
@@ -689,6 +837,7 @@ function parseBody(
     }
     throw new TaxIDError(`Non-JSON response from TaxID [${status}]: ${text.slice(0, 200)}`)
   }
+  if (array && Array.isArray(data) && status >= 200 && status < 300) return data
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     throw new TaxIDError(`Unexpected response format: expected JSON object, got ${Array.isArray(data) ? 'array' : typeof data}`)
   }

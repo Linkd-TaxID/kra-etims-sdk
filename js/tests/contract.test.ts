@@ -92,12 +92,15 @@ describe('requests conform to the OpenAPI spec', () => {
     await client.deviceMonitoring()
     await client.metadata('CLASSIFICATIONS', '20260101000000')
     await client.initializeBranch()
-    await client.initializeDeviceHandshake()
     await client.getXReport('2026-12-07')
     await client.getZReport('2026-12-07')
-    expect(calls.length).toBe(23)
+    expect(calls.length).toBe(22)
     calls.forEach(check)
   })
+})
+
+it('the operator-only handshake stays out of the public contract, as on the backend', () => {
+  expect(spec.paths['/v2/etims/init-handshake']).toBeUndefined()
 })
 
 describe('documented responses conform to the spec', () => {
@@ -105,7 +108,7 @@ describe('documented responses conform to the spec', () => {
     validateResponse('/v2/etims/sale', 'post', '200', SIGNED)
     validateResponse('/v2/etims/sale', 'post', '202', { purchaseId: 41, status: 'PENDING_SYNC', extra: 1 })
     validateResponse('/v2/etims/sales/{purchaseId}/status', 'get', '200', { ...SIGNED, failureReason: null })
-    validateResponse('/v2/etims/sale/{purchaseId}/credit-note', 'post', '200', {
+    validateResponse('/v2/etims/sale/{purchaseId}/credit-note', 'post', '201', {
       creditNoteId: 9, originalPurchaseId: 41, status: 'SIGNED', cuInvoiceNumber: 'a', sdcId: 'b', receiptSignature: 'c',
     })
     // Shape documented in the Python SDK's reports module.
