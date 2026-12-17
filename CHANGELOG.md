@@ -17,6 +17,14 @@ All notable changes to kra-etims-sdk are documented here.
   `js/tests/fixtures/parity.json`; every request is validated against the OpenAPI file.
   Includes webhook verification (`taxid-etims/webhooks`), tested against TaxID's
   published signature vectors.
+- `php/`: PHP client (`linkd-taxid/taxid-etims`, 0.1.0-alpha.0) for PHP 8.1+, with no
+  dependencies and exact decimal arithmetic without bcmath. Sale, credit note and item bodies
+  are checked byte for byte against the Python parity fixture, and webhook verification
+  against TaxID's signature vectors.
+- `woocommerce/`: TaxID eTIMS for WooCommerce (0.1.0), a WordPress plugin built on the PHP
+  client. It fiscalises paid orders in the background, stores each request before sending so
+  retries never create a second receipt, turns refunds into credit notes, collects an
+  optional buyer KRA PIN at checkout, and updates orders from verified webhooks.
 
 ### Fixed
 - A 503 `SALES_NOT_ACCEPTED` response (the request reached a worker process, not the
