@@ -355,6 +355,24 @@ async def test_unknown_503_is_not_the_24_hour_ceiling(async_mode, body):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("async_mode", [False, True])
+async def test_sales_not_accepted_503_is_not_ambiguous(async_mode, minimal_invoice):
+    """TaxID's SalesNotAcceptedException: nothing was stored or sent (backend web/error)."""
+    from kra_etims.exceptions import TIaaSAmbiguousStateError, TIaaSUnavailableError
+    body = {"status": "ERROR", "code": "SALES_NOT_ACCEPTED",
+            "message": "This process does not accept sales; nothing was stored or sent. Use the TaxID API origin."}
+    client, raw = make_client(async_mode, respond(503, body))
+    try:
+        with pytest.raises(TIaaSUnavailableError) as caught:
+            await invoke(client, "submit_sale", minimal_invoice, idempotency_key="sale-1")
+    finally:
+        await invoke(raw, "aclose" if async_mode else "close")
+    assert not isinstance(caught.value, TIaaSAmbiguousStateError)
+    assert caught.value.code == "SALES_NOT_ACCEPTED"
+    assert "base_url" in str(caught.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("async_mode", [False, True])
 async def test_suspended_503_is_the_24_hour_ceiling(async_mode, minimal_invoice):
     from kra_etims.exceptions import KRAConnectivityTimeoutError
     body = {"status": "ERROR", "code": "KRA_CONNECTIVITY_TIMEOUT", "message": "System suspended"}

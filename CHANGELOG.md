@@ -4,6 +4,26 @@ All notable changes to kra-etims-sdk are documented here.
 
 ## [Unreleased]
 
+### Added
+- `openapi/taxid-v2.yaml`: OpenAPI 3.1 description of the integrator-facing `/v2`
+  routes, checked by hand against the TaxID backend source: sales, credit notes
+  (201 on success), items (list, register, deactivate, bulk import), customers,
+  KRA reference data, device, stock (201 synced, 202 unproven, 422 rejected with the
+  result), webhooks, request diagnostics, reports (date optional) and platform sessions.
+  Not yet generated from the server's own export; compare with `/v3/api-docs` before
+  publishing as authoritative.
+- `js/`: TypeScript client (`taxid-etims` on npm, 0.1.0-alpha.1). Tax arithmetic and
+  idempotent request bodies are checked byte for byte against this Python SDK via
+  `js/tests/fixtures/parity.json`; every request is validated against the OpenAPI file.
+  Includes webhook verification (`taxid-etims/webhooks`), tested against TaxID's
+  published signature vectors.
+
+### Fixed
+- A 503 `SALES_NOT_ACCEPTED` response (the request reached a worker process, not the
+  TaxID API) now raises `TIaaSUnavailableError` instead of `TIaaSAmbiguousStateError`.
+  TaxID stored and sent nothing, so there is no outcome to reconcile; point `base_url`
+  at the API origin.
+
 ## [0.9.0] - 2026-12-13
 
 ### Changed

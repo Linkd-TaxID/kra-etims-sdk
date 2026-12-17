@@ -340,6 +340,9 @@ class _BaseKRAeTIMSClient(ABC):
           :class:`MutationOSCUUnavailableError` (also ambiguous) on a mutation.
         - ``code: WORKER_STOPPING`` — worker shutdown, refused before dispatch:
           :class:`WorkerStoppingError` (retryable).
+        - ``code: SALES_NOT_ACCEPTED`` — a process that takes no sales refused the
+          request before storing or sending it: :class:`TIaaSUnavailableError`, not
+          ambiguous even on a mutation (fix ``base_url``).
         - anything else (transient VSCU ``vscu_code``, worker role not fiscal,
           held stock dispatch, token outage, a proxy, an empty body):
           :class:`TIaaSUnavailableError`. These are not the 24-hour ceiling, so
@@ -361,6 +364,12 @@ class _BaseKRAeTIMSClient(ABC):
             error: KRAeTIMSError = KRAConnectivityTimeoutError()
         elif code == "WORKER_STOPPING":
             error = WorkerStoppingError(f"TaxID fiscal worker is stopping (HTTP 503): {message}", code=code)
+        elif code == "SALES_NOT_ACCEPTED":
+            # The backend refuses before storing or sending anything: this process is
+            # not the API origin. Not ambiguous; retrying the same URL will not help.
+            error = TIaaSUnavailableError(
+                f"TaxID process does not accept sales; nothing was stored or sent (HTTP 503): "
+                f"{message} Point base_url at the TaxID API origin.")
         else:
             detail = f" [{code}]" if code else ""
             text = f"TaxID service unavailable (HTTP 503){detail}: {message}"
