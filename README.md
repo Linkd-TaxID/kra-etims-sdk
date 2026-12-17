@@ -29,6 +29,11 @@ Python 3.10 or later. The import name is `kra_etims`. KRA `resultCd` reference:
 
 [Partner webhook onboarding](docs/partner-webhooks.md) covers delivery operations and signature verification.
 
+Other languages, in this repository: a TypeScript client in [`js/`](js/), a PHP client in
+[`php/`](php/) and a WooCommerce plugin in [`woocommerce/`](woocommerce/). All of them send
+byte-identical sale bodies, checked against a fixture this SDK generates, so a sale started
+in one language can be retried from another with the same idempotency key.
+
 ## Quickstart
 
 Request developer access on the TaxID landing page, open your private

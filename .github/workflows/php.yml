@@ -1,0 +1,36 @@
+name: PHP SDK and WooCommerce plugin
+
+on:
+  push:
+    paths: ['php/**', 'woocommerce/**', 'js/tests/fixtures/**', '.github/workflows/php.yml']
+  pull_request:
+    paths: ['php/**', 'woocommerce/**', 'js/tests/fixtures/**', '.github/workflows/php.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        php: ['8.1', '8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, curl
+          coverage: none
+          tools: none
+      - name: Lint every PHP file
+        run: find php woocommerce -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: SDK tests (parity fixture and webhook vectors shared with Python and TypeScript)
+        run: php php/tests/run.php
+      - name: Plugin tests
+        run: php woocommerce/tests/run.php
+      - name: Build the plugin zip
+        run: woocommerce/build.sh

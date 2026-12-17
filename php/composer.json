@@ -1,0 +1,24 @@
+{
+    "name": "linkd-taxid/taxid-etims",
+    "description": "PHP client for TaxID, the KRA eTIMS integration API: exact VAT arithmetic, safe sale submission and webhook verification.",
+    "type": "library",
+    "license": "proprietary",
+    "keywords": ["kra", "etims", "kenya", "tax", "invoice", "taxid"],
+    "homepage": "https://taxid.co.ke",
+    "require": {
+        "php": ">=8.1",
+        "ext-json": "*",
+        "ext-mbstring": "*"
+    },
+    "suggest": {
+        "ext-curl": "Needed by the default CurlTransport; pass your own Transport otherwise."
+    },
+    "autoload": {
+        "psr-4": {
+            "TaxID\\Etims\\": "src/"
+        }
+    },
+    "scripts": {
+        "test": "php tests/run.php"
+    }
+}
